@@ -26,6 +26,7 @@
                     </Button.ContextMenu>
                 </Button>
                 <Button x:Name="StopButton" DockPanel.Dock="Right" Background="#B3402E" FontWeight="SemiBold" Margin="8,0,4,0" Click="OnStop" Visibility="Collapsed"/>
+                <Button x:Name="ResumeButton" DockPanel.Dock="Right" Style="{StaticResource Main}" Margin="8,0,0,0" Click="OnResume" Visibility="Collapsed"/>
                 <Button x:Name="StartButton" DockPanel.Dock="Right" Style="{StaticResource Main}" Margin="8,0,4,0" Click="OnStart">
                     <StackPanel Orientation="Horizontal">
                         <TextBlock x:Name="StartIcon" Text="&#xE720;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="15" VerticalAlignment="Center" Margin="0,0,8,0"/>

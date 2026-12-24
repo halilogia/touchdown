@@ -33,6 +33,26 @@ public sealed class TaskRunner(IModel model, IDesktop desktop, IRunLog log, Limi
         catch (ObjectDisposedException) { } // that turn just ended; the next one reads the words
     }
 
+    private long _touched;
+    private int _touches;
+    private volatile CancellationTokenSource? _hands;
+    private volatile TaskCompletionSource? _resume;
+
+    /// <summary>The user counts as busy for this long after the last touch.</summary>
+    internal TimeSpan Busy { get; init; } = TimeSpan.FromSeconds(1.5);
+
+    /// <summary>The user used the mouse or keyboard. A click or typing that is under way stops at once.</summary>
+    public void Touched()
+    {
+        Interlocked.Exchange(ref _touched, Environment.TickCount64);
+        Interlocked.Increment(ref _touches);
+        try { _hands?.Cancel(); }
+        catch (ObjectDisposedException) { } // that step just ended
+    }
+
+    /// <summary>Gives the mouse and keyboard back after a pause.</summary>
+    public void Resume() => _resume?.TrySetResult();
+
     private const int MaxRejectedClaims = 4;
     private const int MaxIdleTurns = 8;
 
@@ -51,6 +71,18 @@ public sealed class TaskRunner(IModel model, IDesktop desktop, IRunLog log, Limi
             var result = new RunResult(ending, message, turn, cost, clock.Elapsed);
             log.Write("end", new { ending = ending.ToString(), message, turn, cost, seconds = clock.Elapsed.TotalSeconds });
             return result;
+        }
+
+        async Task PauseAsync()
+        {
+            var resume = _resume = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            log.Write("paused", new { turn });
+            clock.Stop();
+            report(new Progress(Phase.Paused, turn, cost));
+            await resume.Task.WaitAsync(ct);
+            _resume = null;
+            clock.Start();
+            log.Write("resumed", new { turn });
         }
 
         log.Write("start", new { goal });
@@ -75,6 +107,7 @@ public sealed class TaskRunner(IModel model, IDesktop desktop, IRunLog log, Limi
 
                 turn++;
                 report(new Progress(Phase.Thinking, turn, cost));
+                int touches = Volatile.Read(ref _touches);
                 var view = await desktop.LookAsync(ct);
                 log.Picture(turn, view.Jpeg);
                 var used = effort.Next;
@@ -98,15 +131,38 @@ public sealed class TaskRunner(IModel model, IDesktop desktop, IRunLog log, Limi
                 watched = plan.WaitForReply ? plan.WaitRegion ?? watched : null;
 
                 var results = new List<string>();
-                bool acted = false, failed = false;
+                bool acted = false, failed = false, userActed = false, halfway = false;
                 foreach (var action in plan.Actions)
                 {
                     ct.ThrowIfCancellationRequested();
                     if (!_said.IsEmpty) { results.Add("the rest was not done, because the user said something new"); break; }
-                    var result = await desktop.RunAsync(action, view, ct);
+                    bool usesInput = !Drawing.IsKind(action.Op) && action.Op is not ("clear" or "pause");
+                    // The user may have changed the screen this step was meant for, or is still using the mouse.
+                    if (usesInput && Volatile.Read(ref _touches) != touches) { results.Add("the rest was not done, because the user used the mouse or keyboard"); userActed = true; break; }
+                    using var hands = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                    if (usesInput) _hands = hands;
+                    ActionResult result;
+                    try { result = await desktop.RunAsync(action, view, hands.Token); }
+                    catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+                    {
+                        results.Add($"{Describe(action)} -> stopped halfway, because the user used the mouse or keyboard");
+                        userActed = halfway = true;
+                        break;
+                    }
+                    finally { _hands = null; }
                     results.Add($"{Describe(action)} -> {(result.Ok ? "ok" : "FAILED: " + result.Detail)}");
                     acted |= result.Ok;
                     if (!result.Ok) { failed = true; break; }
+                }
+
+                if (userActed)
+                {
+                    log.Write("results", new { turn, results });
+                    history.Add(plan, results);
+                    if (halfway || Environment.TickCount64 - Interlocked.Read(ref _touched) < Busy.TotalMilliseconds) await PauseAsync();
+                    history.Hint("The user used the PC in between, so the screen may be different. Check what is there now, then go on with the task.");
+                    watched = null;
+                    continue;
                 }
 
                 bool changed = false;

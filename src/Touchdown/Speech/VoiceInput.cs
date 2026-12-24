@@ -90,6 +90,9 @@ internal sealed class VoiceInput : IDisposable
         return microphone;
     }
 
+    /// <summary>Loads the model in the background, because that takes some seconds. Downloads nothing.</summary>
+    public void Prepare(SpeechModel model) { if (model.IsInstalled) _ = LoadAsync(model); }
+
     private Task<SpeechRecognizer> LoadAsync(SpeechModel model)
     {
         lock (_lock)

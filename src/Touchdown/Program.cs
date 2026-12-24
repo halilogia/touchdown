@@ -26,6 +26,7 @@ internal static class Program
         };
         var bar = new BarWindow();
         var waiting = ThreadPool.RegisterWaitForSingleObject(show, (_, _) => bar.Dispatcher.BeginInvoke(bar.Open), null, -1, false);
+        bar.PrepareSpeech();
         app.Run(bar);
         waiting.Unregister(null);
     }
@@ -36,6 +37,14 @@ internal static class Program
         var clock = Stopwatch.StartNew();
         var view = await new WindowsDesktop(null!).LookAsync(CancellationToken.None);
         Console.WriteLine($"Screen {view.Width}x{view.Height}, {view.Jpeg.Length / 1024} KB, {view.Elements.Count} elements, {clock.ElapsedMilliseconds} ms {ElementReader.LastError}");
+        foreach (var model in new[] { Speech.SpeechModel.Turkish, Speech.SpeechModel.English }.Where(m => m.IsInstalled))
+        {
+            clock.Restart();
+            using var recognizer = new Speech.SpeechRecognizer(model);
+            using var utterance = recognizer.Begin();
+            utterance.Finish();
+            Console.WriteLine($"Speech {model.Language}: works, {clock.ElapsedMilliseconds} ms");
+        }
         foreach (var process in Process.GetProcesses().Where(p => p.MainWindowHandle != IntPtr.Zero))
         {
             clock.Restart();

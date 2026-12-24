@@ -29,7 +29,8 @@ public class TaskRunnerTests
     private sealed class FakeDesktop : IDesktop
     {
         public Task<ScreenView> LookAsync(CancellationToken ct) => Task.FromResult(new ScreenView([], 100, 100, "test", []));
-        public Task<ActionResult> RunAsync(AgentAction a, ScreenView v, CancellationToken ct) { Actions++; return Task.FromResult(new ActionResult(true, "")); }
+        public Task<ActionResult> RunAsync(AgentAction a, ScreenView v, CancellationToken ct) { Actions++; OnRun?.Invoke(); ct.ThrowIfCancellationRequested(); return Task.FromResult(new ActionResult(true, "")); }
+        public Action? OnRun;
         public Task<bool> WaitForChangeAsync(Region? r, ScreenView v, bool a, bool reply, TimeSpan l, CancellationToken ct) => Task.FromResult(true);
         public bool Changed;
         public int Actions;
@@ -258,5 +259,69 @@ public class TaskRunnerTests
         Assert.That(plan.Actions.Single().Id, Is.EqualTo(3));
         Assert.That(plan.WaitForChange && plan.WaitForReply);
         Assert.That(plan.MaxWaitSeconds, Is.EqualTo(15));
+    }
+
+    private static async Task<(FakeDesktop Desktop, List<Phase> Phases, FakeModel Model)> RunWithTouch(TimeSpan busy, bool whileActing)
+    {
+        var desktop = new FakeDesktop();
+        var phases = new List<Phase>();
+        TaskRunner? runner = null;
+        var model = new FakeModel([Turn("continue", Click, Click), Turn("continue", Click), Turn("finished")], true);
+        bool touched = false;
+        runner = new TaskRunner(model, desktop, new NoLog(), new Limits(), p =>
+        {
+            phases.Add(p.Phase);
+            if (p.Phase == Phase.Paused) _ = Task.Run(async () => { await Task.Delay(50); runner!.Resume(); });
+            if (!whileActing && p.Phase == Phase.Acting && !touched) { touched = true; runner!.Touched(); }
+        }) { Busy = busy };
+        if (whileActing) desktop.OnRun = () => { if (!touched) { touched = true; runner.Touched(); } };
+        var result = await runner.RunAsync("iş", default).WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.That(result.Ending, Is.EqualTo(Ending.Finished));
+        return (desktop, phases, model);
+    }
+
+    [Test]
+    public async Task TouchingTheMouseDuringAStep_StopsIt_AndWaitsForContinue()
+    {
+        var (desktop, phases, model) = await RunWithTouch(TimeSpan.Zero, whileActing: true);
+        Assert.That(phases, Does.Contain(Phase.Paused));
+        Assert.That(desktop.Actions, Is.EqualTo(2), "the second click of the first turn must not happen");
+        Assert.That(model.Histories[1], Does.Contain("stopped halfway"));
+    }
+
+    [Test]
+    public async Task TouchingTheMouseRightBeforeAStep_Pauses()
+    {
+        var (desktop, phases, _) = await RunWithTouch(TimeSpan.FromSeconds(5), whileActing: false);
+        Assert.That(phases, Does.Contain(Phase.Paused));
+        Assert.That(desktop.Actions, Is.EqualTo(1));
+    }
+
+    [Test]
+    public async Task ATouchThatIsOver_OnlyMakesItLookAgain()
+    {
+        var (desktop, phases, _) = await RunWithTouch(TimeSpan.Zero, whileActing: false);
+        Assert.That(phases, Does.Not.Contain(Phase.Paused));
+        Assert.That(desktop.Actions, Is.EqualTo(1));
+    }
+
+    [TestCase(0x41u, false, true)]
+    [TestCase(0x11u, true, false)]
+    [TestCase(0x20u, true, false)]
+    [TestCase(0xAFu, false, false)]
+    public void ModifiersSoundKeysAndTheShortcut_AreNotTakingOver(uint key, bool ctrl, bool work) => Assert.That(UserInput.IsWork(key, ctrl), Is.EqualTo(work));
+
+    /// <summary>Moves the real mouse a little and back, so it runs only when asked for by name.</summary>
+    [Test, Explicit]
+    public async Task TheAgentsOwnMouse_IsNotTheUser()
+    {
+        int touches = 0;
+        GC.KeepAlive(new UserInput(() => { }, () => { }, () => Interlocked.Increment(ref touches)));
+        Native.GetCursorPos(out var start);
+        for (int i = 1; i <= 10; i++) { InputSender.Move(start.X + i * 12, start.Y); await Task.Delay(20); }
+        await InputSender.ScrollAsync(start.X, start.Y, 0, default);
+        InputSender.Move(start.X, start.Y);
+        await Task.Delay(200);
+        Assert.That(touches, Is.Zero);
     }
 }

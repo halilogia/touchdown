@@ -16,19 +16,24 @@ Bilgisayar kullanan ajanlar uzun işi yarıda bırakıp "bitti" diyebiliyor. Tou
 - **"Bitti" demek yetmez.** Ayrı bir kontrol yeni ekrana bakar. Kanıt yoksa iş sürer.
 - **Beklemek ücretsiz.** Sayfa açılırken veya rakip düşünürken ekranı program izler, model çağrılmaz.
 - **Eski ekrana göre adım atılmaz.** Model düşünürken karşı taraf bir şey yaptıysa eskiyen adım atılır, yeniden karar verilir.
+- **Fare önce senin.** Tıklarken veya yazarken fareye ya da klavyeye dokunursan duraklar; Devam'a basınca veya "devam" deyince sürer. Yalnız o düşünürken bir şey yaptıysan ekrana yeniden bakar.
 - **Kesin sınır.** Her iş senin dolar sınırında, 300 adımda veya 60 dakikada durur. Dolar sınırına her adımın başında bakıldığı için az miktarda aşılabilir.
 
 ## Kullanım
 
-Windows 10 (2004 ve sonrası) veya 11, [.NET 9 SDK](https://dotnet.microsoft.com/download/dotnet/9.0) ve bir OpenRouter anahtarı gerekir.
+64 bit Windows 10 (2004 ve sonrası) veya 11 ve bir OpenRouter anahtarı gerekir.
+
+1. [Son sürümün](https://github.com/halilogia/touchdown/releases/latest) zip dosyasını indirip aç.
+2. `Touchdown.exe` dosyasını başlat. Program imzalı olmadığı için Windows yayıncının bilinmediğini söyleyebilir. Dosyayı buradaki koddan [GitHub Actions](.github/workflows/release.yml) derler.
+3. Menüden (…) Ayarlar → Model bölümünü aç, anahtarını yapıştır, dili seç ve bir iş ver.
+
+Kendin derlemek istersen [.NET 9 SDK](https://dotnet.microsoft.com/download/dotnet/9.0) ile:
 
 ```powershell
 git clone https://github.com/halilogia/touchdown.git
 cd touchdown
 dotnet run --project src/Touchdown -c Release
 ```
-
-Menüden (…) Ayarlar → Model bölümünü aç, anahtarını yapıştır, dili seç ve bir iş ver.
 
 | | |
 |---|---|
@@ -62,7 +67,7 @@ Türkçe: **Powered by mihu** ([turkish-stt-66m-v2](https://huggingface.co/mihua
 
 ## Sınırlar
 
-Yalnız ana ekran. Onay için tıklamak gerekir, sesli cevap vermez. Yönetici olarak açılmış pencereler kullanılamaz. İş sürerken fareyi oynatmak tıklamayı bozabilir.
+Yalnız ana ekran. Onay için tıklamak gerekir, sesli cevap vermez. Yönetici olarak açılmış pencereler kullanılamaz.
 
 ## Lisans
 

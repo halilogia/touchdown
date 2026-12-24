@@ -1,0 +1,24 @@
+name: release
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 9.0.x
+      - run: dotnet test -c Release --filter "FullyQualifiedName!~BarWindowTests"
+      - run: dotnet publish src/Touchdown -c Release -r win-x64 --self-contained -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -p:DebugType=none -o out/Touchdown
+      - name: Pack and publish
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          Copy-Item LICENSE, THIRD-PARTY-NOTICES.txt out/Touchdown
+          Compress-Archive out/Touchdown "Touchdown-${{ github.ref_name }}-win-x64.zip"
+          gh release create ${{ github.ref_name }} "Touchdown-${{ github.ref_name }}-win-x64.zip" --title "Touchdown ${{ github.ref_name }}" --notes-file .github/release-notes.md

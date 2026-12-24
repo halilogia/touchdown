@@ -17,6 +17,8 @@ internal static class Native
     [StructLayout(LayoutKind.Sequential)]
     public struct KeyboardHook { public uint vkCode, scanCode, flags, time; public IntPtr extra; }
     [StructLayout(LayoutKind.Sequential)]
+    public struct MouseHook { public Point pt; public uint mouseData, flags, time; public IntPtr extra; }
+    [StructLayout(LayoutKind.Sequential)]
     public struct Message { public IntPtr hwnd; public uint message; public IntPtr wParam, lParam; public uint time; public Point pt; }
 
     public delegate IntPtr HookProc(int code, IntPtr wParam, IntPtr lParam);
@@ -32,6 +34,9 @@ internal static class Native
     }
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode, EntryPoint = "VkKeyScanW")] public static extern short VkKeyScan(char c);
+    [DllImport("user32.dll")] private static extern short GetAsyncKeyState(int key);
+    public static bool IsKeyDown(int key) => GetAsyncKeyState(key) < 0;
+    [DllImport("user32.dll")] public static extern bool GetCursorPos(out Point point);
     [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
     [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr window, out uint process);

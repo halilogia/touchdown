@@ -39,6 +39,11 @@ public class SpeechTests
     [TestCase("durumu göster", false)]
     public void OnlyAPlainStop_StopsAtOnce(string text, bool stops) => Assert.That(SpokenWords.IsStop(text), Is.EqualTo(stops));
 
+    [TestCase("Devam et.", true)]
+    [TestCase("Continue.", true)]
+    [TestCase("Devamını oku", false)]
+    public void OnlyAPlainContinue_Resumes(string text, bool resumes) => Assert.That(SpokenWords.IsResume(text), Is.EqualTo(resumes));
+
     /// <summary>Several remarks one after another through one microphone stream, as during a task.</summary>
     [Test]
     public async Task RealRecordings_AreSplitIntoRemarks()

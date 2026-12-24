@@ -22,21 +22,26 @@ Agents tend to stop halfway through long tasks and call them done. Touchdown is 
 - **A claim is not proof.** When the model says it is finished, a separate check looks at a fresh screen. No proof, no end.
 - **Waiting is free.** While a page loads or an opponent thinks, the program watches the screen itself without asking the model.
 - **No steps for an old screen.** If the other side acted while the model was thinking, the outdated step is dropped and decided again.
+- **Your mouse comes first.** Touch the mouse or keyboard while it clicks or types and it pauses until you press Continue or say "continue". If you only did something while it was thinking, it looks at the screen again.
 - **A fixed limit.** Every task stops at your dollar limit, 300 steps or 60 minutes. The dollar limit is checked before each step, so it can be exceeded slightly.
 
 In one real run it took over a chess game against Stockfish level 1 on Lichess and won it by checkmate: 24 steps, 3 min 53 s, $0.031 with Claude Haiku 5.5. The play itself was weak; that run is where the outdated-step problem was found.
 
 ## Getting started
 
-You need Windows 10 (2004 or later) or 11, the [.NET 9 SDK](https://dotnet.microsoft.com/download/dotnet/9.0) and an OpenRouter key.
+You need Windows 10 (2004 or later) or 11, 64-bit, and an OpenRouter key.
+
+1. Download the zip from the [latest release](https://github.com/halilogia/touchdown/releases/latest) and unpack it.
+2. Start `Touchdown.exe`. The program is not signed, so Windows may warn that the publisher is unknown. The file is built by [GitHub Actions](.github/workflows/release.yml) from the source shown here.
+3. Open the menu (…) → Settings → Model, paste your key, choose the language, and give it a task.
+
+Or build it yourself with the [.NET 9 SDK](https://dotnet.microsoft.com/download/dotnet/9.0):
 
 ```powershell
 git clone https://github.com/halilogia/touchdown.git
 cd touchdown
 dotnet run --project src/Touchdown -c Release
 ```
-
-Open the menu (…) → Settings → Model, paste your key, choose the language, and give it a task.
 
 | | |
 |---|---|
@@ -91,7 +96,7 @@ dotnet test
 
 ## Limits
 
-Main screen only. Approvals need a click, and it does not speak. Windows that run as administrator cannot be controlled. Moving the mouse during a task can disturb a click.
+Main screen only. Approvals need a click, and it does not speak. Windows that run as administrator cannot be controlled.
 
 ## License
 
