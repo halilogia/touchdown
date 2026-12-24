@@ -43,7 +43,7 @@ public static class PlanReader
             : null;
         int wait = (int)Number(e, "max_wait_seconds");
         return new Plan(Text(e, "observation"), Text(e, "notes"), actions, Text(e, "wait") is "page" or "other_side",
-            wait > 0 ? wait : 15, region is { Width: > 0, Height: > 0 } ? region : null, status, Text(e, "message"), Flag(e, "next_is_hard"), Text(e, "wait") == "other_side");
+            wait > 0 ? wait : 15, region is { Width: > 0, Height: > 0 } ? region : null, status, Text(e, "message"), Flag(e, "next_is_hard"), Text(e, "wait") == "other_side", Text(e, "found"));
     }
 
     public static Verdict ReadVerdict(JsonElement e)

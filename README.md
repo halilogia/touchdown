@@ -21,6 +21,7 @@ Agents tend to stop halfway through long tasks and call them done. Touchdown is 
 
 - **A claim is not proof.** When the model says it is finished, a separate check looks at a fresh screen. No proof, no end.
 - **Thinks only when needed.** After a step that worked, Haiku decides the next easy one without thinking. Moves in a game and steps after a surprise still get thought. You can turn this off in Settings → Model.
+- **Remembers what it reads.** In a long page or chat it writes down what each screen says before scrolling on, and answers from all of it.
 - **Waiting is free.** While a page loads or an opponent thinks, the program watches the screen itself without asking the model.
 - **No steps for an old screen.** If the other side acted while the model was thinking, the outdated step is dropped and decided again.
 - **Your mouse comes first.** Touch the mouse or keyboard while it clicks or types and it pauses until you press Continue or say "continue". If you only did something while it was thinking, it looks at the screen again.
@@ -55,7 +56,7 @@ The shortcut can be changed to Ctrl+Shift+Space in settings.
 
 ## Answers on the screen
 
-Ask about what you see, such as "where do I change the size?", and it answers on the screen itself with bubbles, arrows and frames instead of clicking for you. You can keep working under the drawings. **Esc** removes them, and you can ask for it too; otherwise they go away by themselves once there was time to read them (8 to 30 seconds).
+Ask about what you see, such as "where do I change the size?", and it answers on the screen itself with bubbles, arrows and frames instead of clicking for you. You can keep working under the drawings. Drag a bubble to move it, or close it with its ×; one you moved stays until you close it. **Esc** removes everything, and you can ask for it too; otherwise the drawings go away by themselves once there was time to read them.
 
 <p align="center"><img src="screenshots/v0.8.0/drawing-en.png" width="680" alt="Example on a chess game: asked why the knight was lost, an arrow and a bubble show the square that was guarded"></p>
 

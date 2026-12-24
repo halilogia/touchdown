@@ -279,8 +279,8 @@ public partial class BarWindow : Window, IUserSurface
 
     private void OnUserTouch()
     {
-        // While a question is open the user has to use the mouse.
-        if (_question is null && Environment.TickCount64 >= _handsOffUntil) _runner?.Touched();
+        // While a question is open the user has to use the mouse; moving or closing a bubble is not taking over either.
+        if (_question is null && !_drawings.IsPointed && Environment.TickCount64 >= _handsOffUntil) _runner?.Touched();
     }
 
     private void OnResume(object sender, RoutedEventArgs e) => Resume();
@@ -420,7 +420,7 @@ public partial class BarWindow : Window, IUserSurface
         Dot.ToolTip = $"{result.Message}\n{facts}";
         if (result.Ending == Ending.Finished && !_drawings.IsVisible && result.Message.Length > 0 && Native.GetWindowRect(_handle, out var bar))
         {
-            var text = result.Message.Length > 700 ? result.Message[..700] + "…" : result.Message;
+            var text = result.Message.Length > 1500 ? result.Message[..1500] + "…" : result.Message;
             Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () =>
             {
                 if (_running is null && Native.GetWindowRect(_handle, out bar)) _drawings.Draw(new Drawing("bubble", (bar.Left + bar.Right) / 2.0, bar.Bottom, 0, 0, text));
@@ -497,7 +497,8 @@ public partial class BarWindow : Window, IUserSurface
     public IDisposable StepAside()
     {
         Native.SetExtendedStyle(_handle, Native.ClickThrough, true);
-        return new Back(() => Native.SetExtendedStyle(_handle, Native.ClickThrough, false));
+        _drawings.StepAside(true);
+        return new Back(() => { Native.SetExtendedStyle(_handle, Native.ClickThrough, false); _drawings.StepAside(false); });
     }
 
     public void PointAt(int x, int y) => Dispatcher.BeginInvoke(() => _ring.ShowAt(x, y));

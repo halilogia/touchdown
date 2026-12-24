@@ -15,6 +15,7 @@ Bilgisayar kullanan ajanlar uzun işi yarıda bırakıp "bitti" diyebiliyor. Tou
 
 - **"Bitti" demek yetmez.** Ayrı bir kontrol yeni ekrana bakar. Kanıt yoksa iş sürer.
 - **Gerektiğinde düşünür.** İşe yarayan bir adımdan sonraki kolay adıma Haiku düşünmeden karar verir. Oyun hamlelerinde ve beklenmedik bir şeyden sonra yine düşünür. Ayarlar → Model bölümünden kapatılabilir.
+- **Okuduğunu unutmaz.** Uzun sayfa veya sohbette kaydırmadan önce her ekranda yazanı not eder, cevabı hepsinden çıkarır.
 - **Beklemek ücretsiz.** Sayfa açılırken veya rakip düşünürken ekranı program izler, model çağrılmaz.
 - **Eski ekrana göre adım atılmaz.** Model düşünürken karşı taraf bir şey yaptıysa eskiyen adım atılır, yeniden karar verilir.
 - **Fare önce senin.** Tıklarken veya yazarken fareye ya da klavyeye dokunursan duraklar; Devam'a basınca veya "devam" deyince sürer. Yalnız o düşünürken bir şey yaptıysan ekrana yeniden bakar.
@@ -47,7 +48,7 @@ Kısayol ayarlardan Ctrl+Shift+Boşluk yapılabilir.
 
 ## Ekranda cevap
 
-Gördüğün bir şeyi sor, örneğin "boyutu nereden değiştiririm?". Senin yerine tıklamak yerine ekranın üstüne baloncuk, ok ve çerçeveyle cevap verir. Çizimler dururken çalışmaya devam edebilirsin. **Esc** siler, sözle de sildirebilirsin; silmezsen okuyacak kadar durup kendiliğinden kaybolur (8-30 saniye).
+Gördüğün bir şeyi sor, örneğin "boyutu nereden değiştiririm?". Senin yerine tıklamak yerine ekranın üstüne baloncuk, ok ve çerçeveyle cevap verir. Çizimler dururken çalışmaya devam edebilirsin. Baloncuğu sürükleyip taşıyabilir, × ile kapatabilirsin; taşıdığın baloncuk sen kapatana kadar kalır. **Esc** hepsini siler, sözle de sildirebilirsin; silmezsen okuyacak kadar durup kendiliğinden kaybolur.
 
 <p align="center"><img src="screenshots/v0.8.0/drawing-tr.png" width="680" alt="Bir satranç maçında örnek: atın neden kaybedildiği sorulunca ok ve baloncuk korunan kareyi gösteriyor"></p>
 

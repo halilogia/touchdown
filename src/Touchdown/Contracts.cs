@@ -16,7 +16,7 @@ public sealed record Region(double X, double Y, double Width, double Height);
 public sealed record Plan(
     string Observation, string Notes, IReadOnlyList<AgentAction> Actions,
     bool WaitForChange, int MaxWaitSeconds, Region? WaitRegion,
-    string Status, string Message, bool NextIsHard, bool WaitForReply = false);
+    string Status, string Message, bool NextIsHard, bool WaitForReply = false, string Found = "");
 
 public sealed record Verdict(bool Complete, string Missing);
 

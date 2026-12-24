@@ -23,6 +23,7 @@ public sealed class OpenRouterModel(HttpClient http, string apiKey, string model
         - Put steps that belong together in one turn (click a field, type, press enter). Stop before a step that depends on a result you have not seen.
         - Be quick: every word you write costs time. Do not add pauses or wait turns for the screen to settle, the program does that.
         - Old screenshots are not kept. `notes` is your memory: lasting facts you will need later (results found, which side you play, where the board squares are, what is left). Your notes stay until you send new ones, so leave `notes` out unless a lasting fact changed. New notes replace all old ones. Do not record what the screen shows anyway, such as the moves of a game.
+        - To read, summarise, judge or compare something longer than one screen: write what you read on each screen into `found` in the same turn, with names, times and details, because you will not see that screen again. Then scroll once by at most 4 notches, so that nothing is skipped. Stop when you have covered what was asked, for example when the dates become older, or when scrolling shows nothing new. Set next_is_hard before the turn that writes the answer. Base the answer on everything under WHAT YOU READ: be specific, name what was said, and give a real opinion if the user asked for one. If you could not read a part, say so.
         - To play an instrument or a game with letter keys, use one `type` with `amount` as the pace (about 300) and a space for a rest. It returns when the last letter was played, so do not add pauses. Normal text needs no `amount`.
         - If a step did not have the expected effect, try another way instead of repeating it.
         - To open a program: key win, type its name, key enter. To open a site: open_url (it opens the browser itself, do not start one first), only with an address you are sure of; otherwise search.
@@ -46,20 +47,21 @@ public sealed class OpenRouterModel(HttpClient http, string apiKey, string model
         """;
 
     private const string CheckPrompt = """
-        You check whether a computer task is really finished. You did not do the work, and the claim may be wrong. Compare the task with the screenshot and the record. Every part of the task must be done and supported by the screenshot or by results in the record. What the user said during the work adds to the task: answering a question does not finish the work that was going on, unless the user ended it. One move of a game is not a finished game: it needs a result screen. Drawings and answers shown to the user never appear in the screenshot: for them the record is the proof, so only check that they answer the task and fit the screen. If anything is missing or unclear, it is not complete. Answer only by calling `verdict`.
+        You check whether a computer task is really finished. You did not do the work, and the claim may be wrong. Compare the task with the screenshot and the record. Every part of the task must be done and supported by the screenshot or by results in the record. What the user said during the work adds to the task: answering a question does not finish the work that was going on, unless the user ended it. One move of a game is not a finished game: it needs a result screen. For a task to read or judge something, the record must show under WHAT YOU READ that the asked part was really covered, and the claim must be about its content, not general words. Drawings and answers shown to the user never appear in the screenshot: for them the record is the proof, so only check that they answer the task and fit the screen. If anything is missing or unclear, it is not complete. Answer only by calling `verdict`.
         """;
 
     private static readonly JsonNode ActTool = JsonNode.Parse("""
         {"type":"function","function":{"name":"act","description":"The next steps on the PC.","parameters":{"type":"object","properties":{
           "observation":{"type":"string","description":"What the screen shows now and whether the last steps worked. At most 12 words, in LANGUAGE."},
           "notes":{"type":"string","description":"Lasting facts for later turns. Leave out to keep the current notes."},
+          "found":{"type":"string","description":"What you read on this screen that the answer will need. The program adds it to a list, so do not repeat earlier parts. Leave out when you only operate the PC."},
           "actions":{"type":"array","items":{"type":"object","properties":{
             "op":{"type":"string","enum":["click","double_click","right_click","move","drag","scroll","type","key","open_url","pause","bubble","arrow","box","clear"]},
             "id":{"type":"integer","description":"Element from the list, instead of x and y."},
             "x":{"type":"number"},"y":{"type":"number"},
             "x2":{"type":"number","description":"End of a drag or arrow, or the opposite corner of a box."},"y2":{"type":"number"},
             "text":{"type":"string","description":"Text for type, keys for key (enter, ctrl+l, win), address for open_url, words for bubble, arrow and box."},
-            "amount":{"type":"integer","description":"scroll: notches, positive is down. pause: milliseconds, at most 3000. type: only for instruments and games, milliseconds between letters."},
+            "amount":{"type":"integer","description":"scroll: notches, positive is down, one is about 100 pixels. pause: milliseconds, at most 3000. type: only for instruments and games, milliseconds between letters."},
             "risky":{"type":"boolean"}},"required":["op"]}},
           "wait":{"type":"string","enum":["none","page","other_side"],"description":"What the program waits for after the actions. page: something opens or loads. other_side: somebody else acts next, so always this after your move in a game."},
           "max_wait_seconds":{"type":"integer"},

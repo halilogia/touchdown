@@ -89,6 +89,16 @@ public class TaskRunnerTests
     }
 
     [Test]
+    public async Task WhatWasRead_IsKept_AndReadingIsNeverDoneWithoutThinking()
+    {
+        Plan Read(string found) => Turn("continue", new AgentAction("scroll", 10, 10, Amount: -4)) with { Found = found };
+        var model = new FakeModel([.. Enumerable.Range(1, 20).Select(i => Read($"mesaj {i}")), Turn("finished")], true);
+        await new TaskRunner(model, new FakeDesktop(), new NoLog(), new Limits(), _ => { }) { QuickSteps = true }.RunAsync("oku", default);
+        Assert.That(model.Histories[^1], Does.Contain("mesaj 1\n").And.Contain("mesaj 20"));
+        Assert.That(model.Efforts, Has.None.EqualTo("quick"));
+    }
+
+    [Test]
     public async Task QuickSteps_FollowOnlyAStepThatWorked()
     {
         var act = Turn("continue", Click);

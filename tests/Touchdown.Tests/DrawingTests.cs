@@ -62,7 +62,25 @@ public class DrawingTests
     {
         Assert.That(DrawingLayer.ReadingTime(0).TotalSeconds, Is.EqualTo(8));
         Assert.That(DrawingLayer.ReadingTime(120).TotalSeconds, Is.EqualTo(16));
-        Assert.That(DrawingLayer.ReadingTime(5000).TotalSeconds, Is.EqualTo(30));
+        Assert.That(DrawingLayer.ReadingTime(5000).TotalSeconds, Is.EqualTo(120));
+    }
+
+    [Test]
+    public void ABubble_CanBeMovedAndClosed_AndTheOthersStay()
+    {
+        var layer = new DrawingLayer();
+        layer.Add(new Drawing("bubble", 300, 300, 0, 0, "Bir"), Screen);
+        layer.Add(new Drawing("arrow", 700, 500, 800, 400, "İki"), Screen);
+        var (first, second) = (layer.Notes[0], layer.Notes[1]);
+        layer.MoveTo(first, new Point(40, 600));
+        Assert.That(first.Place.TopLeft, Is.EqualTo(new Point(40, 600)));
+        Assert.That(((System.Windows.Shapes.Polygon)first.Parts[0]).Points, Does.Contain(new Point(300, 300)), "the tail still points at its target");
+        layer.Close(first);
+        Assert.That(layer.Notes, Is.EqualTo(new[] { second }));
+        Assert.That(layer.Drawings.Children, Has.Count.EqualTo(3));
+        layer.Close(second);
+        Assert.That(layer.Drawings.Children, Is.Empty);
+        layer.Close();
     }
 
     [Test, NonParallelizable]

@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
@@ -10,16 +11,20 @@ using System.Windows.Threading;
 namespace Touchdown.UI;
 
 /// <summary>
-/// Bubbles, arrows and frames over the main screen, to explain something to the user. It takes no clicks and
-/// is left out of screenshots, so it never hides anything from the model.
+/// Bubbles, arrows and frames over the main screen, to explain something to the user. It is left out of screenshots,
+/// so it never hides anything from the model. Only the user can touch it, and only the texts: they can be moved and closed.
 /// </summary>
 internal sealed class DrawingLayer : Window
 {
-    private const double BubbleWidth = 340, Gap = 34, Edge = 12;
+    private const double BubbleWidth = 340, LongWidth = 560, Gap = 34, Edge = 12;
     private static readonly Brush Amber = Frozen(0xFF, 0xF2, 0xB8, 0x4B), Paper = Frozen(0xF7, 0x18, 0x1A, 0x1F), Ink = Frozen(0xFF, 0xF3, 0xF1, 0xEC);
 
     private readonly Canvas _canvas = new();
-    private readonly List<Rect> _taken = [], _arrows = [];
+    private readonly List<Note> _notes = [];
+    private readonly List<Rect> _arrows = [];
+    private readonly DispatcherTimer _hand = new() { Interval = TimeSpan.FromMilliseconds(40) };
+    private readonly object _touch = new();
+    private int _aside;
     private readonly DispatcherTimer _forget = new();
     private int _letters;
     private long _shownAt;
@@ -44,10 +49,88 @@ internal sealed class DrawingLayer : Window
         };
         _forget.Tick += (_, _) =>
         {
+            if (IsPointed) { _forget.Interval = TimeSpan.FromSeconds(4); return; }
             // Nobody has touched the PC since it was shown, so perhaps nobody has seen it yet.
             if (Native.IdleTime() > Environment.TickCount64 - _shownAt) { _forget.Interval = TimeSpan.FromSeconds(4); return; }
             Clear();
         };
+        // Clicks go through everything except a text that is under the user's mouse.
+        _hand.Tick += (_, _) =>
+        {
+            bool pointed = IsPointed;
+            lock (_touch) Native.SetExtendedStyle(_handle, Native.ClickThrough, _aside > 0 || !pointed);
+        };
+    }
+
+    /// <summary>A text on the screen with what belongs to it: the tail of a bubble, or the arrow or frame it names.</summary>
+    internal sealed class Note(Border body, Point? target, params UIElement[] parts)
+    {
+        public Border Body => body;
+        public Point? Target => target;
+        public UIElement[] Parts => parts;
+        public Rect Place;
+        public bool Moved;
+    }
+
+    internal IReadOnlyList<Note> Notes => _notes;
+
+    private List<Rect> Taken => [.. _notes.Select(n => n.Place)];
+
+    /// <summary>The user's mouse is on a text or moves one.</summary>
+    public bool IsPointed
+    {
+        get
+        {
+            if (_notes.Count == 0 || !IsVisible) return false;
+            if (_notes.Any(n => n.Body.IsMouseCaptured)) return true;
+            if (!Native.GetCursorPos(out var at)) return false;
+            var screen = System.Windows.Forms.Screen.PrimaryScreen!.Bounds;
+            double scale = VisualTreeHelper.GetDpi(this).DpiScaleX;
+            return _notes.Any(n => n.Place.Contains((at.X - screen.X) / scale, (at.Y - screen.Y) / scale));
+        }
+    }
+
+    /// <summary>The program itself is about to click, so nothing may be in the way. Can be called from any thread.</summary>
+    public void StepAside(bool aside)
+    {
+        lock (_touch)
+        {
+            _aside += aside ? 1 : -1;
+            if (aside && _handle != IntPtr.Zero) Native.SetExtendedStyle(_handle, Native.ClickThrough, true);
+        }
+    }
+
+    internal void MoveTo(Note note, Point place)
+    {
+        note.Moved = true;
+        note.Place = new Rect(place, note.Place.Size);
+        Canvas.SetLeft(note.Body, place.X);
+        Canvas.SetTop(note.Body, place.Y);
+        if (note.Target is { } target) ((Polygon)note.Parts[0]).Points = Tail(note.Place, target);
+        // Whoever moves a text wants to keep it; it goes with the cross, Esc or the next drawings.
+        _forget.Stop();
+    }
+
+    internal void Close(Note note)
+    {
+        _notes.Remove(note);
+        _canvas.Children.Remove(note.Body);
+        foreach (var part in note.Parts) _canvas.Children.Remove(part);
+        if (_canvas.Children.Count == 0) Clear();
+    }
+
+    private void AddNote(Border body, Rect place, Point? target, params UIElement[] parts)
+    {
+        var note = new Note(body, target, parts) { Place = place };
+        Canvas.SetLeft(body, place.X);
+        Canvas.SetTop(body, place.Y);
+        Vector grip = default;
+        body.MouseLeftButtonDown += (_, e) => { grip = e.GetPosition(_canvas) - note.Place.TopLeft; body.CaptureMouse(); };
+        body.MouseMove += (_, e) => { if (body.IsMouseCaptured) MoveTo(note, Inside(new Rect(e.GetPosition(_canvas) - grip, note.Place.Size), _canvas.RenderSize).TopLeft); };
+        body.MouseLeftButtonUp += (_, _) => body.ReleaseMouseCapture();
+        ((DockPanel)body.Child).Children[0].MouseLeftButtonDown += (_, e) => { e.Handled = true; Close(note); };
+        Show(body);
+        _notes.Add(note);
     }
 
     internal Canvas Drawings => _canvas;
@@ -55,8 +138,9 @@ internal sealed class DrawingLayer : Window
     public void Clear()
     {
         _forget.Stop();
+        _hand.Stop();
         _canvas.Children.Clear();
-        _taken.Clear();
+        _notes.Clear();
         _arrows.Clear();
         _letters = 0;
         if (IsVisible) Hide();
@@ -75,11 +159,12 @@ internal sealed class DrawingLayer : Window
         _shownAt = Environment.TickCount64;
         _forget.Stop();
         _forget.Interval = ReadingTime(_letters);
-        _forget.Start();
+        if (!_notes.Any(n => n.Moved)) _forget.Start();
+        _hand.Start();
     }
 
     /// <summary>Long enough to notice and read everything that is shown, then it goes away by itself.</summary>
-    internal static TimeSpan ReadingTime(int letters) => TimeSpan.FromSeconds(Math.Clamp(6 + letters / 12.0, 8, 30));
+    internal static TimeSpan ReadingTime(int letters) => TimeSpan.FromSeconds(Math.Clamp(6 + letters / 12.0, 8, 120));
 
     internal void Add(Drawing d, Size screen)
     {
@@ -96,20 +181,21 @@ internal sealed class DrawingLayer : Window
         var body = Words(d.Text);
         body.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
         var target = new Point(d.X, d.Y);
-        var place = PlaceBubble(target, body.DesiredSize, screen, _taken, _arrows);
+        var place = PlaceBubble(target, body.DesiredSize, screen, Taken, _arrows);
+        var tail = new Polygon { Points = Tail(place, target), Fill = Amber };
+        Show(tail);
+        AddNote(body, place, target, tail);
+    }
+
+    private static PointCollection Tail(Rect place, Point target)
+    {
         // The tail starts under the bubble, so its base is hidden.
         var root = new Point(Math.Clamp(target.X, place.Left + 24, Math.Max(place.Left + 24, place.Right - 24)), Math.Clamp(target.Y, place.Top + 16, Math.Max(place.Top + 16, place.Bottom - 16)));
         var side = target - root;
-        if (side.Length > 1)
-        {
-            side.Normalize();
-            var across = new Vector(-side.Y, side.X) * 9;
-            Show(new Polygon { Points = [root + across, target, root - across], Fill = Amber });
-        }
-        Canvas.SetLeft(body, place.Left);
-        Canvas.SetTop(body, place.Top);
-        Show(body);
-        _taken.Add(place);
+        if (side.Length <= 1) return [];
+        side.Normalize();
+        var across = new Vector(-side.Y, side.X) * 9;
+        return [root + across, target, root - across];
     }
 
     /// <summary>Beside the point it explains, inside the screen and, if there is room, not over another text or an arrow.</summary>
@@ -137,8 +223,10 @@ internal sealed class DrawingLayer : Window
         along.Normalize();
         var across = new Vector(-along.Y, along.X);
         var neck = to - along * 20;
-        Show(new Line { X1 = from.X, Y1 = from.Y, X2 = neck.X, Y2 = neck.Y, Stroke = Amber, StrokeThickness = 5, StrokeStartLineCap = PenLineCap.Round, Effect = Shadow() });
-        Show(new Polygon { Points = [to, neck + across * 12, neck - across * 12], Fill = Amber });
+        var line = new Line { X1 = from.X, Y1 = from.Y, X2 = neck.X, Y2 = neck.Y, Stroke = Amber, StrokeThickness = 5, StrokeStartLineCap = PenLineCap.Round, Effect = Shadow() };
+        var head = new Polygon { Points = [to, neck + across * 12, neck - across * 12], Fill = Amber };
+        Show(line);
+        Show(head);
         // Small pieces along the line, because one rectangle around a slanted arrow would block far too much.
         for (double at = 0, length = (to - from).Length; at <= length; at += 16)
             _arrows.Add(new Rect(from + along * at - new Vector(8, 8), new Size(16, 16)));
@@ -146,7 +234,7 @@ internal sealed class DrawingLayer : Window
         var words = Words(d.Text);
         words.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
         // The words sit behind the arrow's tail.
-        Put(words, new Point(from.X - words.DesiredSize.Width / 2 - along.X * (words.DesiredSize.Width / 2 + 10), from.Y - words.DesiredSize.Height / 2 - along.Y * (words.DesiredSize.Height / 2 + 10)), screen);
+        Put(words, new Point(from.X - words.DesiredSize.Width / 2 - along.X * (words.DesiredSize.Width / 2 + 10), from.Y - words.DesiredSize.Height / 2 - along.Y * (words.DesiredSize.Height / 2 + 10)), screen, line, head);
     }
 
     private void Box(Drawing d, Size screen)
@@ -160,17 +248,13 @@ internal sealed class DrawingLayer : Window
         var words = Words(d.Text);
         words.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
         double above = frame.Y - words.DesiredSize.Height - 6;
-        Put(words, new Point(frame.X, above >= Edge ? above : frame.Bottom + 6), screen);
+        Put(words, new Point(frame.X, above >= Edge ? above : frame.Bottom + 6), screen, shape);
     }
 
-    private void Put(FrameworkElement words, Point at, Size screen)
+    private void Put(Border words, Point at, Size screen, params UIElement[] parts)
     {
         words.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
-        var place = Free(Inside(new Rect(at, words.DesiredSize), screen), screen, _taken);
-        Canvas.SetLeft(words, place.X);
-        Canvas.SetTop(words, place.Y);
-        Show(words);
-        _taken.Add(place);
+        AddNote(words, Free(Inside(new Rect(at, words.DesiredSize), screen), screen, Taken), null, parts);
     }
 
     /// <summary>Moves a text down, or up at the bottom of the screen, until it covers no other text.</summary>
@@ -197,11 +281,17 @@ internal sealed class DrawingLayer : Window
     }
 
     /// <summary>Every text looks the same: a dark bubble, because the page behind it may be any colour.</summary>
-    private static Border Words(string text) => new()
+    private static Border Words(string text)
     {
-        Background = Paper, BorderBrush = Amber, BorderThickness = new Thickness(2), CornerRadius = new CornerRadius(14), Padding = new Thickness(14, 9, 14, 10), Effect = Shadow(),
-        Child = new TextBlock { Text = text, FontSize = 16, Foreground = Ink, MaxWidth = BubbleWidth, TextWrapping = TextWrapping.Wrap }
-    };
+        var close = new Border { Background = Brushes.Transparent, Cursor = Cursors.Hand, Padding = new Thickness(8, 0, 2, 4), VerticalAlignment = VerticalAlignment.Top, ToolTip = T("Kapat", "Close"), Child = new TextBlock { Text = "×", FontSize = 18, Foreground = Amber } };
+        DockPanel.SetDock(close, Dock.Right);
+        var words = new TextBlock { Text = text, FontSize = 16, Foreground = Ink, MaxWidth = text.Length > 400 ? LongWidth : BubbleWidth, TextWrapping = TextWrapping.Wrap };
+        return new Border
+        {
+            Cursor = Cursors.SizeAll, Background = Paper, BorderBrush = Amber, BorderThickness = new Thickness(2), CornerRadius = new CornerRadius(14), Padding = new Thickness(14, 9, 8, 10), Effect = Shadow(),
+            Child = new DockPanel { Children = { close, words } }
+        };
+    }
 
     private static DropShadowEffect Shadow() => new() { BlurRadius = 8, ShadowDepth = 1, Opacity = 0.6 };
     private static Brush Frozen(byte a, byte r, byte g, byte b) { var brush = new SolidColorBrush(Color.FromArgb(a, r, g, b)); brush.Freeze(); return brush; }

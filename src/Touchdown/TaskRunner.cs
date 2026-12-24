@@ -190,7 +190,7 @@ public sealed class TaskRunner(IModel model, IDesktop desktop, IRunLog log, Limi
 
                 log.Write("results", new { turn, results });
                 history.Add(plan, results);
-                effort.Record(used, (acted && !failed) || changed, plan.NextIsHard, plan.WaitForReply);
+                effort.Record(used, (acted && !failed) || changed, plan.NextIsHard, plan.WaitForReply || plan.Actions.Any(a => a.Op == "scroll"));
                 idle = acted || changed ? 0 : idle + 1;
 
                 if (failed || !_said.IsEmpty)
