@@ -33,6 +33,9 @@ public class SpeechTests
     [TestCase("Dur.", true)]
     [TestCase("dur artık", true)]
     [TestCase("Müziği durdur", false)]
+    [TestCase("Stop.", true)]
+    [TestCase("Never mind.", true)]
+    [TestCase("Stop the music", false)]
     [TestCase("durumu göster", false)]
     public void OnlyAPlainStop_StopsAtOnce(string text, bool stops) => Assert.That(SpokenWords.IsStop(text), Is.EqualTo(stops));
 
@@ -41,8 +44,8 @@ public class SpeechTests
     public async Task RealRecordings_AreSplitIntoRemarks()
     {
         var folder = Environment.GetEnvironmentVariable("TOUCHDOWN_RECORDINGS");
-        if (string.IsNullOrEmpty(folder) || !SpeechModel.IsInstalled(SpeechModel.DefaultFolder)) Assert.Ignore("no recordings or no model");
-        using var recognizer = new TurkishRecognizer(SpeechModel.DefaultFolder);
+        if (string.IsNullOrEmpty(folder) || !SpeechModel.Turkish.IsInstalled) Assert.Ignore("no recordings or no model");
+        using var recognizer = new SpeechRecognizer(SpeechModel.Turkish);
         var sound = System.Threading.Channels.Channel.CreateUnbounded<float[]>();
         var files = Directory.GetFiles(folder!, "*.wav").Order().Where((_, i) => i is 5 or 6 or 7 or 13).ToArray();
         void Quiet(double seconds) { for (double t = 0; t < seconds; t += 0.06) sound.Writer.TryWrite(new float[960]); }
@@ -64,15 +67,16 @@ public class SpeechTests
     /// Runs only when TOUCHDOWN_RECORDINGS names a folder with 16 kHz recordings. Downloads the model from its
     /// publisher if needed and feeds the recordings in the same small pieces as the microphone.
     /// </summary>
-    [Test]
-    public async Task RealRecordings()
+    [TestCase(Texts.Turkish, "TOUCHDOWN_RECORDINGS")]
+    [TestCase(Texts.English, "TOUCHDOWN_RECORDINGS_EN")]
+    public async Task RealRecordings(string language, string variable)
     {
-        var folder = Environment.GetEnvironmentVariable("TOUCHDOWN_RECORDINGS");
-        if (string.IsNullOrEmpty(folder)) Assert.Ignore("TOUCHDOWN_RECORDINGS is not set");
+        var folder = Environment.GetEnvironmentVariable(variable);
+        if (string.IsNullOrEmpty(folder)) Assert.Ignore(variable + " is not set");
+        var model = SpeechModel.For(language);
         using var http = new HttpClient();
-        if (!SpeechModel.IsInstalled(SpeechModel.DefaultFolder))
-            await SpeechModel.InstallAsync(http, SpeechModel.DefaultFolder, _ => { }, default);
-        using var recognizer = new TurkishRecognizer(SpeechModel.DefaultFolder);
+        if (!model.IsInstalled) await model.InstallAsync(http, _ => { }, default);
+        using var recognizer = new SpeechRecognizer(model);
         foreach (var file in Directory.GetFiles(folder!, "*.wav").Order())
         {
             var pcm = File.ReadAllBytes(file)[44..];

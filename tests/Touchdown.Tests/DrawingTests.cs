@@ -36,6 +36,14 @@ public class DrawingTests
     }
 
     [Test]
+    public void Bubble_DoesNotCoverAnArrowToTheSamePoint()
+    {
+        // The arrow comes from above, so the bubble goes below.
+        var place = DrawingLayer.PlaceBubble(new Point(600, 360), new Size(300, 60), Screen, [], [new Rect(590, 280, 16, 16)]);
+        Assert.That(place.Top, Is.GreaterThan(360));
+    }
+
+    [Test]
     public void Labels_DoNotCoverEachOther()
     {
         // The chess answer with four arrows from nearby squares.
@@ -76,25 +84,29 @@ public class DrawingTests
         finally { layer.Close(); }
     }
 
-    /// <summary>Draws an example on a made-up page. Runs only when TOUCHDOWN_PICTURES names a folder.</summary>
+    /// <summary>
+    /// Draws an answer over a picture of a chess game, for the project page. Runs only when TOUCHDOWN_PICTURES names a
+    /// folder with that picture (page.png, 1200x720, board from 81,94 with squares of 77).
+    /// </summary>
     [Test]
     public void Picture()
     {
         var folder = Environment.GetEnvironmentVariable("TOUCHDOWN_PICTURES");
-        if (string.IsNullOrEmpty(folder)) Assert.Ignore("TOUCHDOWN_PICTURES is not set");
+        if (string.IsNullOrEmpty(folder) || !File.Exists(Path.Combine(folder, "page.png"))) Assert.Ignore("TOUCHDOWN_PICTURES has no page.png");
+        var page = BitmapFrame.Create(new Uri(Path.GetFullPath(Path.Combine(folder!, "page.png"))), BitmapCreateOptions.None, BitmapCacheOption.OnLoad);
+        var size = new Size(1200, 720);
         foreach (var language in new[] { Texts.English, Texts.Turkish })
         {
             Texts.Language = language;
             var layer = new DrawingLayer();
-            layer.Add(new Drawing("box", 80, 150, 330, 200, Texts.T("1. Boyut alanı", "1. Size field")), Screen);
-            layer.Add(new Drawing("arrow", 640, 330, 340, 178, Texts.T("Buraya 800 yaz", "Type 800 here")), Screen);
-            layer.Add(new Drawing("bubble", 980, 560, 0, 0, Texts.T("2. Sonra Kaydet'e bas. Asıl resim değişmez, küçük bir kopya oluşur.", "2. Then press Save. The original stays as it is, a smaller copy is made.")), Screen);
+            layer.Add(new Drawing("arrow", 273, 287, 402, 345, Texts.T("Siyah at burayı koruyordu", "The black knight guarded this square")), size);
+            layer.Add(new Drawing("bubble", 427, 380, 0, 0, Texts.T("Atın e5'teki piyonu aldı ama bu kare korunuyordu. Siyah at da senin atını aldı.", "Your knight took the pawn on e5, but that square was guarded, so the black knight took yours.")), size);
             var canvas = layer.Drawings;
             foreach (UIElement part in canvas.Children) { part.BeginAnimation(UIElement.OpacityProperty, null); part.Opacity = 1; }
-            canvas.Background = new SolidColorBrush(Color.FromRgb(0xE9, 0xEC, 0xEF));
-            canvas.Measure(Screen);
-            canvas.Arrange(new Rect(Screen));
-            var picture = new RenderTargetBitmap(1280, 720, 96, 96, PixelFormats.Pbgra32);
+            canvas.Background = new ImageBrush(page);
+            canvas.Measure(size);
+            canvas.Arrange(new Rect(size));
+            var picture = new RenderTargetBitmap(2400, 1440, 192, 192, PixelFormats.Pbgra32);
             picture.Render(canvas);
             using var file = File.Create(Path.Combine(folder!, $"drawing-{language}.png"));
             new PngBitmapEncoder { Frames = { BitmapFrame.Create(picture) } }.Save(file);

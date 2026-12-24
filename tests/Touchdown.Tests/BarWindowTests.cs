@@ -106,6 +106,8 @@ public class BarWindowTests
             Part<StackPanel>("StatusPanel").Visibility = Visibility.Collapsed;
             Part<TextBox>("Goal").Text = Texts.T("Lichess'te bilgisayara karşı bir maç oyna", "Play a game against the computer on Lichess");
             Draw("ready-" + language);
+            Part<TextBox>("Goal").Text = Texts.T("Atımı neden kaybettim?", "Why did I lose my knight?");
+            Draw("question-" + language);
             _bar.ShowWorking(true);
             Part<TextBlock>("Facts").Text = "";
             _ = _bar.AskAsync(Texts.T("Şuna tıklansın mı?\nGönder\nPencere: Posta", "Click this?\nSend\nWindow: Mail"), default);

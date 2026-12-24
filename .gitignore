@@ -6,3 +6,4 @@ obj/
 *.log
 *.key
 .env
+screenshots/*/_yerel/

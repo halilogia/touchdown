@@ -43,13 +43,13 @@ Kısayol ayarlardan Ctrl+Shift+Boşluk yapılabilir.
 
 Gördüğün bir şeyi sor, örneğin "boyutu nereden değiştiririm?". Senin yerine tıklamak yerine ekranın üstüne baloncuk, ok ve çerçeveyle cevap verir. Çizimler dururken çalışmaya devam edebilirsin. **Esc** siler, sözle de sildirebilirsin; silmezsen okuyacak kadar durup kendiliğinden kaybolur (8-30 saniye).
 
-<p align="center"><img src="screenshots/v0.6.1/drawing-tr.png" width="620" alt="Boş sayfada örnek çizimler: çerçeveli alan, ok ve baloncuk"></p>
+<p align="center"><img src="screenshots/v0.8.0/drawing-tr.png" width="680" alt="Bir satranç maçında örnek: atın neden kaybedildiği sorulunca ok ve baloncuk korunan kareyi gösteriyor"></p>
 
 ## Konuşma
 
-Şimdilik yalnız **Türkçe** anlar. Ses bu bilgisayarda yazıya çevrilir, saklanmaz ve gönderilmez; modele yalnız çıkan yazı gider. Konuşma modeli (68 MB) ilk kullanımda yayıncısından iner.
+**Türkçe veya İngilizce** konuşabilirsin; mikrofonun yanındaki TR/EN düğmesi dili değiştirir. Ses bu bilgisayarda yazıya çevrilir, saklanmaz ve gönderilmez; modele yalnız çıkan yazı gider. Her dilin konuşma modeli (68 MB) ilk kullanımda iner.
 
-Türkçe konuşma tanıma: **Powered by mihu** ([turkish-stt-66m-v2](https://huggingface.co/mihuai/turkish-stt-66m-v2), mihu Community License). Model bu depoda bulunmaz.
+Türkçe: **Powered by mihu** ([turkish-stt-66m-v2](https://huggingface.co/mihuai/turkish-stt-66m-v2), mihu Community License). İngilizce: Banafo'nun [Kroko ASR](https://huggingface.co/Banafo/Kroko-ASR) topluluk modeli (CC BY-SA). Modeller bu depoda bulunmaz.
 
 **İşi sesle başlattıysan çalışırken de dinler.** "Bu sefer d4 oyna" dersen model düşünmeyi bırakır, sözünü okur ve yönünü değiştirir. Yalnız "dur" dersen modele sormadan hemen durur. Dinlemenin maliyeti yoktur. Başkasını veya bir videoyu da duyabilir; mikrofon düğmesi kapatıp açar.
 

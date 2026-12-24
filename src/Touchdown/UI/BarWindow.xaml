@@ -59,6 +59,7 @@
                 <Button x:Name="SettingsButton" DockPanel.Dock="Right" Style="{StaticResource Icon}" Content="&#xE713;" Click="OnSettings"/>
                 <Button x:Name="StopButton" DockPanel.Dock="Right" Background="#B3402E" Margin="8,0,4,0" Click="OnStop" Visibility="Collapsed"/>
                 <Button x:Name="StartButton" DockPanel.Dock="Right" Background="{StaticResource Amber}" Foreground="#1B1710" FontWeight="SemiBold" Margin="8,0,4,0" Click="OnStart"/>
+                <Button x:Name="SpeechButton" DockPanel.Dock="Right" Style="{StaticResource Icon}" FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource Quiet}" Width="30" Click="OnSpeechLanguage"/>
                 <Button x:Name="MicButton" DockPanel.Dock="Right" Style="{StaticResource Icon}" Content="&#xE720;" FontSize="16" Click="OnMic"/>
                 <Grid>
                     <TextBox x:Name="Goal" Background="Transparent" BorderThickness="0" Foreground="#F3F1EC" CaretBrush="{StaticResource Amber}" FontSize="16"

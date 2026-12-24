@@ -8,10 +8,11 @@ namespace Touchdown.Speech;
 internal sealed class VoiceInput : IDisposable
 {
     private readonly object _lock = new();
-    private Task<TurkishRecognizer>? _recognizer;
+    private Task<SpeechRecognizer>? _recognizer;
+    private SpeechModel? _loaded;
 
     /// <summary>Returns what was said, empty if nothing was. <paramref name="done"/> ends listening early and keeps the text.</summary>
-    public async Task<string> ListenAsync(string modelFolder, Action<string, float> heard, CancellationToken done, CancellationToken cancel)
+    public async Task<string> ListenAsync(SpeechModel model, Action<string, float> heard, CancellationToken done, CancellationToken cancel)
     {
         // Recording starts before the model is loaded, so the first words are kept.
         var sound = Channel.CreateUnbounded<float[]>();
@@ -19,7 +20,7 @@ internal sealed class VoiceInput : IDisposable
 
         try
         {
-            var recognizer = await LoadAsync(modelFolder).WaitAsync(cancel);
+            var recognizer = await LoadAsync(model).WaitAsync(cancel);
             return await Task.Run(async () =>
             {
                 using var utterance = recognizer.Begin();
@@ -43,13 +44,13 @@ internal sealed class VoiceInput : IDisposable
     }
 
     /// <summary>Keeps listening while a task runs and hands over every remark. Ends only when cancelled.</summary>
-    public async Task FollowAsync(string modelFolder, Action<string> said, CancellationToken cancel)
+    public async Task FollowAsync(SpeechModel model, Action<string> said, CancellationToken cancel)
     {
         var sound = Channel.CreateUnbounded<float[]>();
         using var microphone = Record(sound.Writer);
         try
         {
-            var recognizer = await LoadAsync(modelFolder).WaitAsync(cancel);
+            var recognizer = await LoadAsync(model).WaitAsync(cancel);
             await Task.Run(() => SplitAsync(recognizer, sound.Reader, said, cancel), cancel);
         }
         catch (OperationCanceledException) { }
@@ -57,7 +58,7 @@ internal sealed class VoiceInput : IDisposable
         finally { microphone.StopRecording(); }
     }
 
-    internal static async Task SplitAsync(TurkishRecognizer recognizer, ChannelReader<float[]> sound, Action<string> said, CancellationToken cancel)
+    internal static async Task SplitAsync(SpeechRecognizer recognizer, ChannelReader<float[]> sound, Action<string> said, CancellationToken cancel)
     {
         var remark = recognizer.Begin(duringTask: true);
         try
@@ -77,7 +78,7 @@ internal sealed class VoiceInput : IDisposable
 
     private static WaveInEvent Record(ChannelWriter<float[]> sound)
     {
-        var microphone = new WaveInEvent { WaveFormat = new WaveFormat(TurkishRecognizer.SampleRate, 16, 1), BufferMilliseconds = 60 };
+        var microphone = new WaveInEvent { WaveFormat = new WaveFormat(SpeechRecognizer.SampleRate, 16, 1), BufferMilliseconds = 60 };
         microphone.DataAvailable += (_, e) => sound.TryWrite(ToSamples(e.Buffer, e.BytesRecorded));
         microphone.RecordingStopped += (_, e) => sound.TryComplete(e.Exception);
         try { microphone.StartRecording(); }
@@ -89,10 +90,16 @@ internal sealed class VoiceInput : IDisposable
         return microphone;
     }
 
-    private Task<TurkishRecognizer> LoadAsync(string folder)
+    private Task<SpeechRecognizer> LoadAsync(SpeechModel model)
     {
         lock (_lock)
-            return _recognizer is { IsFaulted: false } ? _recognizer : _recognizer = Task.Run(() => new TurkishRecognizer(folder));
+        {
+            if (_loaded == model && _recognizer is { IsFaulted: false }) return _recognizer;
+            // Only one language stays in memory. The bar never listens twice at once, so the old one is not in use.
+            _recognizer?.ContinueWith(old => old.Result.Dispose(), TaskContinuationOptions.OnlyOnRanToCompletion);
+            _loaded = model;
+            return _recognizer = Task.Run(() => new SpeechRecognizer(model));
+        }
     }
 
     internal static float[] ToSamples(byte[] pcm, int bytes)

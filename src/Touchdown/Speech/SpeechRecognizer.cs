@@ -2,21 +2,22 @@ using SherpaOnnx;
 
 namespace Touchdown.Speech;
 
-/// <summary>Turns 16 kHz mono sound into Turkish text while it is spoken. Everything runs on this PC.</summary>
-internal sealed class TurkishRecognizer : IDisposable
+/// <summary>Turns 16 kHz mono sound into text while it is spoken. Everything runs on this PC.</summary>
+internal sealed class SpeechRecognizer : IDisposable
 {
     public const int SampleRate = 16_000;
     private readonly OnlineRecognizer _recognizer;
 
-    public TurkishRecognizer(string folder)
+    public SpeechRecognizer(SpeechModel model)
     {
+        string Part(string name) => Path.Combine(model.Folder, name + model.Ending);
         var config = new OnlineRecognizerConfig();
         config.FeatConfig.SampleRate = SampleRate;
         config.FeatConfig.FeatureDim = 80;
-        config.ModelConfig.Transducer.Encoder = Path.Combine(folder, "encoder.int8.onnx");
-        config.ModelConfig.Transducer.Decoder = Path.Combine(folder, "decoder.int8.onnx");
-        config.ModelConfig.Transducer.Joiner = Path.Combine(folder, "joiner.int8.onnx");
-        config.ModelConfig.Tokens = Path.Combine(folder, "tokens.txt");
+        config.ModelConfig.Transducer.Encoder = Part("encoder");
+        config.ModelConfig.Transducer.Decoder = Part("decoder");
+        config.ModelConfig.Transducer.Joiner = Part("joiner");
+        config.ModelConfig.Tokens = Path.Combine(model.Folder, "tokens.txt");
         config.ModelConfig.NumThreads = 1;
         config.ModelConfig.Provider = "cpu";
         config.DecodingMethod = "modified_beam_search";

@@ -1,8 +1,8 @@
 # Touchdown
 
-- Amaç: uzun işi yarıda bırakmamak. Kullanıcı istemeden yeni özellik ekleme. Çubuk ve Türkçe konuşma kullanıcı isteğiyle eklendi.
+- Amaç: uzun işi yarıda bırakmamak. Kullanıcı istemeden yeni özellik ekleme. Çubuk ve konuşma kullanıcı isteğiyle eklendi.
 - `TaskRunner` işin akışını, `EffortPolicy` düşünme ayarını, `SafetyRules` onayları, `WindowsDesktop` ekranı ve girdiyi, `OpenRouterModel` modeli, `UI/BarWindow` çubuğu, `UI/DrawingLayer` ekrana çizimi yönetir. Karar kuralları modelden ve Windows'tan bağımsız test edilir.
-- `Speech/`: `VoiceInput` mikrofonu, `TurkishRecognizer` mihu modelini, `SpeechEnd` konuşmanın bittiğini yönetir. "Powered by mihu" yazısı kaldırılmaz, model dosyası commit edilmez. Ses kaydı saklama ekleme.
+- `Speech/`: `VoiceInput` mikrofonu, `SpeechModel` dillerin modellerini (Türkçe mihu, İngilizce Kroko), `SpeechRecognizer` yazıya çevirmeyi, `SpeechEnd` konuşmanın bittiğini yönetir. "Powered by mihu" ve Kroko yazıları kaldırılmaz, model dosyası commit edilmez. Ses kaydı saklama ekleme.
 - Her metin `T("türkçe", "english")` ile iki dilde yazılır. README değişince `README.tr.md` de değişir.
 - Gerçek kullanımda en az iki kez görülmeyen sorun için kod yazma. Siteye veya oyuna özel kural ekleme.
 - Anahtar, kayıt, gerçek ekranın görüntüsü ve `.agents/` commit edilmez.

@@ -19,7 +19,7 @@ internal sealed class DrawingLayer : Window
     private static readonly Brush Amber = Frozen(0xFF, 0xF2, 0xB8, 0x4B), Paper = Frozen(0xF7, 0x18, 0x1A, 0x1F), Ink = Frozen(0xFF, 0xF3, 0xF1, 0xEC);
 
     private readonly Canvas _canvas = new();
-    private readonly List<Rect> _taken = [];
+    private readonly List<Rect> _taken = [], _arrows = [];
     private readonly DispatcherTimer _forget = new();
     private int _letters;
     private long _shownAt;
@@ -57,6 +57,7 @@ internal sealed class DrawingLayer : Window
         _forget.Stop();
         _canvas.Children.Clear();
         _taken.Clear();
+        _arrows.Clear();
         _letters = 0;
         if (IsVisible) Hide();
     }
@@ -95,7 +96,7 @@ internal sealed class DrawingLayer : Window
         var body = Words(d.Text);
         body.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
         var target = new Point(d.X, d.Y);
-        var place = PlaceBubble(target, body.DesiredSize, screen, _taken);
+        var place = PlaceBubble(target, body.DesiredSize, screen, _taken, _arrows);
         // The tail starts under the bubble, so its base is hidden.
         var root = new Point(Math.Clamp(target.X, place.Left + 24, Math.Max(place.Left + 24, place.Right - 24)), Math.Clamp(target.Y, place.Top + 16, Math.Max(place.Top + 16, place.Bottom - 16)));
         var side = target - root;
@@ -111,8 +112,8 @@ internal sealed class DrawingLayer : Window
         _taken.Add(place);
     }
 
-    /// <summary>Beside the point it explains, inside the screen and, if there is room, not over another text.</summary>
-    internal static Rect PlaceBubble(Point target, Size size, Size screen, IReadOnlyList<Rect> taken)
+    /// <summary>Beside the point it explains, inside the screen and, if there is room, not over another text or an arrow.</summary>
+    internal static Rect PlaceBubble(Point target, Size size, Size screen, IReadOnlyList<Rect> taken, IReadOnlyList<Rect>? arrows = null)
     {
         double x = target.X - size.Width / 2, y = target.Y - size.Height / 2;
         Rect[] choices =
@@ -121,7 +122,8 @@ internal sealed class DrawingLayer : Window
             new(new Point(target.X + Gap, y), size), new(new Point(target.X - Gap - size.Width, y), size)
         ];
         var inside = choices.Select(c => Inside(c, screen)).Where(c => !c.Contains(target)).ToList();
-        return inside.Where(c => !taken.Any(c.IntersectsWith)).Concat(inside).Append(Inside(choices[0], screen)).First();
+        var free = inside.Where(c => !taken.Any(c.IntersectsWith)).ToList();
+        return free.Where(c => arrows is null || !arrows.Any(c.IntersectsWith)).Concat(free).Concat(inside).Append(Inside(choices[0], screen)).First();
     }
 
     private static Rect Inside(Rect r, Size screen) => new(
@@ -137,6 +139,9 @@ internal sealed class DrawingLayer : Window
         var neck = to - along * 20;
         Show(new Line { X1 = from.X, Y1 = from.Y, X2 = neck.X, Y2 = neck.Y, Stroke = Amber, StrokeThickness = 5, StrokeStartLineCap = PenLineCap.Round, Effect = Shadow() });
         Show(new Polygon { Points = [to, neck + across * 12, neck - across * 12], Fill = Amber });
+        // Small pieces along the line, because one rectangle around a slanted arrow would block far too much.
+        for (double at = 0, length = (to - from).Length; at <= length; at += 16)
+            _arrows.Add(new Rect(from + along * at - new Vector(8, 8), new Size(16, 16)));
         if (d.Text.Length == 0) return;
         var words = Words(d.Text);
         words.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));

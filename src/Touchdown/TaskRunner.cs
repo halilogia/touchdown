@@ -14,12 +14,12 @@ public sealed class TaskRunner(IModel model, IDesktop desktop, IRunLog log, Limi
 {
     private const string SaidHeading =
         "\n\nWHAT THE USER SAID WHILE YOU WORKED (newest last. Each line adds to the task; it replaces something earlier only if the two cannot both be done. " +
-        "A question is answered in passing with a bubble: then status stays `continue` and the unfinished work goes on, such as a game that is still running. It was heard by Turkish speech " +
+        "A question is answered in passing with a bubble: then status stays `continue` and the unfinished work goes on, such as a game that is still running. It was heard by speech " +
         "recognition, so read it as the closest sensible request. Ignore it if it clearly was not meant for you, such as talk in the room or a video):";
 
     /// <summary>Added to a spoken task. The model that reads the task corrects it, so no word list is needed.</summary>
     public const string SpokenNote =
-        "\n(This was spoken and written down by Turkish speech recognition, which can mishear words and spells foreign app and site names as they sound. " +
+        "\n(This was spoken and written down by speech recognition, which can mishear words and spells unknown names as they sound, and numbers as words. " +
         "Read it as the closest sensible request. Before sending, deleting or buying, treat a doubtful name or number as risky.)";
 
     private readonly System.Collections.Concurrent.ConcurrentQueue<string> _said = new();

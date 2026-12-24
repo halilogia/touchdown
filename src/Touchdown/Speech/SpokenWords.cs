@@ -5,8 +5,9 @@ namespace Touchdown.Speech;
 /// <summary>The few words that act at once while a task runs. Everything else goes to the model, so this is not a command list.</summary>
 internal static class SpokenWords
 {
-    private static readonly string[] Stops = ["dur", "durdur", "dur artık", "tamam dur", "hemen dur", "iptal", "iptal et", "vazgeç", "yeter"];
-    private static readonly string[] Refusals = ["hayır", "yapma", "hayır yapma", "izin verme", "istemiyorum"];
+    private static readonly string[] Stops = ["dur", "durdur", "dur artık", "tamam dur", "hemen dur", "iptal", "iptal et", "vazgeç", "yeter",
+        "stop", "stop it", "stop now", "please stop", "okay stop", "cancel", "cancel it", "never mind", "enough"];
+    private static readonly string[] Refusals = ["hayır", "yapma", "hayır yapma", "izin verme", "istemiyorum", "no", "don t", "do not", "no don t", "don t do it"];
 
     /// <summary>Only when nothing else was said: "müziği durdur" is an instruction, not a stop.</summary>
     public static bool IsStop(string text) => Stops.Contains(Plain(text));

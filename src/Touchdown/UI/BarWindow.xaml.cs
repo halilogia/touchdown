@@ -68,7 +68,9 @@ public partial class BarWindow : Window, IUserSurface
         Name(CloseButton, T("Kapat", "Close"));
         Name(MinimizeButton, T("Küçült", "Minimize"));
         Name(SettingsButton, T("Ayarlar", "Settings"));
-        Name(MicButton, T("Türkçe konuş", "Speak (Turkish)"));
+        Name(MicButton, T("Konuş", "Speak"));
+        SpeechButton.Content = Speech.Language.ToUpperInvariant();
+        Name(SpeechButton, Speech == SpeechModel.Turkish ? T("Türkçe dinliyorum; İngilizce için tıkla", "I listen in Turkish; click for English") : T("İngilizce dinliyorum; Türkçe için tıkla", "I listen in English; click for Turkish"));
         Name(Goal, T("Yapılacak iş", "Task"), false);
         Name(KeyBox, T("OpenRouter anahtarı", "OpenRouter key"), false);
         Name(BudgetBox, T("İş başına en fazla dolar", "Most dollars per task"), false);
@@ -87,12 +89,14 @@ public partial class BarWindow : Window, IUserSurface
         PicturesBox.Content = T("Her adımın ekran görüntüsünü bu bilgisayarda sakla", "Keep a screenshot of every step on this PC");
         SaveButton.Content = T("Kaydet", "Save");
         PrivacyText.Text = T(
-            "Çalışırken ana ekranının görüntüsü OpenRouter üzerinden modele gider. Sesin bu bilgisayarda yazıya çevrilir ve saklanmaz. Türkçe konuşma tanıma: ",
-            "While working, pictures of your main screen go to the model through OpenRouter. Speech is turned into text on this PC and not kept; it understands Turkish only. Turkish speech recognition: ") + SpeechModel.Credit;
+            "Çalışırken ana ekranının görüntüsü OpenRouter üzerinden modele gider. Sesin bu bilgisayarda yazıya çevrilir ve saklanmaz. Konuşma tanıma: ",
+            "While working, pictures of your main screen go to the model through OpenRouter. Speech is turned into text on this PC and not kept. Speech recognition: ") + $"{SpeechModel.Turkish.Credit}, {SpeechModel.English.Credit}";
     }
 
     private static string IdleHint => T("Ne yapayım?", "What should I do?");
-    private static string ListeningHint => T("Dinliyorum…", "Listening (Turkish)…");
+    private static string ListeningHint => T("Dinliyorum…", "Listening…");
+    /// <summary>The language that is spoken. It follows the language of the bar until the user chooses another.</summary>
+    private SpeechModel Speech => SpeechModel.For(_settings.Speech ?? Texts.Language);
     private static string KeyFirst => T("Önce OpenRouter anahtarını gir.", "Enter your OpenRouter key first.");
 
     private void Prepare()
@@ -157,21 +161,22 @@ public partial class BarWindow : Window, IUserSurface
         if (KeyStore.Load() is null) { OpenSettings(KeyFirst); return; }
 
         var round = _listening = new Listening();
+        var model = Speech;
         var before = Goal.Text.Trim();
         string Whole(string said) => before.Length == 0 ? said : $"{before} {said}".Trim();
         string said = "";
         ShowListening(true);
         try
         {
-            if (!SpeechModel.IsInstalled(SpeechModel.DefaultFolder))
+            if (!model.IsInstalled)
             {
                 Hint.Text = T("Konuşma dosyası hazırlanıyor…", "Preparing the speech file…");
-                await SpeechModel.InstallAsync(Http, SpeechModel.DefaultFolder,
-                    mb => Dispatcher.BeginInvoke(() => { if (_listening == round) ShowStatus(T($"Türkçe konuşma dosyası bir kez iniyor: {mb:0} / 68 MB", $"Downloading the Turkish speech file once: {mb:0} / 68 MB"), SpeechModel.Credit); }), round.Cancel.Token);
+                await model.InstallAsync(Http,
+                    mb => Dispatcher.BeginInvoke(() => { if (_listening == round) ShowStatus(T($"Konuşma dosyası bir kez iniyor: {mb:0} / 68 MB", $"Downloading the speech file once: {mb:0} / 68 MB"), model.Credit); }), round.Cancel.Token);
                 Hint.Text = ListeningHint;
             }
-            ShowStatus(T("Durunca başlarım. Vazgeçmek için Esc, düzeltmek için yazıya tıkla.", "I start when you stop talking. Esc cancels, click the text to correct it."), SpeechModel.Credit);
-            said = await _voice.ListenAsync(SpeechModel.DefaultFolder, (text, level) => Dispatcher.BeginInvoke(() =>
+            ShowStatus(T("Durunca başlarım. Vazgeçmek için Esc, düzeltmek için yazıya tıkla.", "I start when you stop talking. Esc cancels, click the text to correct it."), model.Credit);
+            said = await _voice.ListenAsync(model, (text, level) => Dispatcher.BeginInvoke(() =>
             {
                 if (_listening != round || round.Done.IsCancellationRequested) return;
                 Goal.Text = Whole(text);
@@ -197,9 +202,10 @@ public partial class BarWindow : Window, IUserSurface
     private void ShowListening(bool on)
     {
         Goal.IsReadOnly = on;
+        SpeechButton.IsEnabled = !on;
         Hint.Text = on ? ListeningHint : IdleHint;
         MicButton.Foreground = on ? (Brush)FindResource("Amber") : Foreground;
-        MicButton.ToolTip = on ? T("Bitir ve başlat", "Finish and start") : T("Türkçe konuş", "Speak (Turkish)");
+        MicButton.ToolTip = on ? T("Bitir ve başlat", "Finish and start") : T("Konuş", "Speak");
         SettingsPanel.Visibility = Visibility.Collapsed;
         Dot.RenderTransform = Transform.Identity;
         SetDot(on ? "#F2B84B" : "#A9A69E", false);
@@ -234,7 +240,8 @@ public partial class BarWindow : Window, IUserSurface
         bool on = _following is not null;
         MicButton.Foreground = on ? (Brush)FindResource("Amber") : Foreground;
         MicButton.ToolTip = on ? T("Dinliyorum; kapatmak için tıkla", "Listening; click to turn off") : T("Çalışırken beni dinle", "Listen while working");
-        ShowHeard(on ? T("Dinliyorum: ekleme yapabilir veya \"dur\" diyebilirsin.", "Listening (Turkish): add something, or say \"dur\" to stop.") : "");
+        var stop = Speech == SpeechModel.Turkish ? "dur" : "stop";
+        ShowHeard(on ? T($"Dinliyorum: ekleme yapabilir veya \"{stop}\" diyebilirsin.", $"Listening: add something, or say \"{stop}\" to stop.") : "");
     }
 
     private void ShowHeard(string text)
@@ -248,9 +255,9 @@ public partial class BarWindow : Window, IUserSurface
         await before;
         try
         {
-            if (!SpeechModel.IsInstalled(SpeechModel.DefaultFolder))
-                await SpeechModel.InstallAsync(Http, SpeechModel.DefaultFolder, _ => { }, stop);
-            await _voice.FollowAsync(SpeechModel.DefaultFolder, text => Dispatcher.BeginInvoke(() => { if (!stop.IsCancellationRequested) Heard(text); }), stop);
+            var model = Speech;
+            if (!model.IsInstalled) await model.InstallAsync(Http, _ => { }, stop);
+            await _voice.FollowAsync(model, text => Dispatcher.BeginInvoke(() => { if (!stop.IsCancellationRequested) Heard(text); }), stop);
         }
         catch (OperationCanceledException) { }
         catch (Exception error) when (!stop.IsCancellationRequested)
@@ -310,7 +317,7 @@ public partial class BarWindow : Window, IUserSurface
             await _followed; // the microphone must be closed before the program may end
             _runner = null;
             _running = null;
-            MicButton.ToolTip = T("Türkçe konuş", "Speak (Turkish)");
+            MicButton.ToolTip = T("Konuş", "Speak");
             stop.Dispose();
             System.Media.SystemSounds.Asterisk.Play();
             if (_closeWhenStopped) Close();
@@ -377,7 +384,7 @@ public partial class BarWindow : Window, IUserSurface
     {
         // While working the bar never takes the keyboard, so typed text goes to the program in front.
         Native.SetExtendedStyle(_handle, Native.NoActivate, working);
-        Goal.Visibility = StartButton.Visibility = SettingsButton.Visibility = working ? Visibility.Collapsed : Visibility.Visible;
+        Goal.Visibility = StartButton.Visibility = SettingsButton.Visibility = SpeechButton.Visibility = working ? Visibility.Collapsed : Visibility.Visible;
         PhaseText.Visibility = StopButton.Visibility = working ? Visibility.Visible : Visibility.Collapsed;
         PhaseText.Text = T("Ekrana bakıyor", "Looking at the screen");
         SettingsPanel.Visibility = QuestionPanel.Visibility = Visibility.Collapsed;
@@ -477,7 +484,7 @@ public partial class BarWindow : Window, IUserSurface
         try
         {
             if (key.Length > 0) KeyStore.Save(key);
-            _settings = new AppSettings(ModelBox.Text.Trim(), budget, PicturesBox.IsChecked == true, shortcut, TurkishChoice.IsChecked == true ? Texts.Turkish : Texts.English);
+            _settings = _settings with { Model = ModelBox.Text.Trim(), Budget = budget, KeepPictures = PicturesBox.IsChecked == true, Shortcut = shortcut, Language = TurkishChoice.IsChecked == true ? Texts.Turkish : Texts.English };
             _settings.Save();
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException) { ShowSettingsError(T("Kaydedilemedi: ", "Could not save: ") + error.Message); return; }
@@ -498,6 +505,14 @@ public partial class BarWindow : Window, IUserSurface
     private void OnPickModel(object sender, RoutedEventArgs e) => ModelBox.Text = (string)((Button)sender).Tag;
 
     // ---- buttons ----
+
+    private void OnSpeechLanguage(object sender, RoutedEventArgs e)
+    {
+        _settings = _settings with { Speech = Speech == SpeechModel.Turkish ? Texts.English : Texts.Turkish };
+        ShowTexts();
+        try { _settings.Save(); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { ShowStatus(T("Kaydedilemedi: ", "Could not save: ") + error.Message, ""); }
+    }
 
     private async void OnStart(object sender, RoutedEventArgs e) => await StartAsync();
 

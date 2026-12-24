@@ -51,15 +51,15 @@ The shortcut can be changed to Ctrl+Shift+Space in settings.
 
 Ask about what you see, such as "where do I change the size?", and it answers on the screen itself with bubbles, arrows and frames instead of clicking for you. You can keep working under the drawings. **Esc** removes them, and you can ask for it too; otherwise they go away by themselves once there was time to read them (8 to 30 seconds).
 
-<p align="center"><img src="screenshots/v0.6.1/drawing-en.png" width="620" alt="Example drawings on an empty page: a framed field, an arrow and a bubble"></p>
+<p align="center"><img src="screenshots/v0.8.0/drawing-en.png" width="680" alt="Example on a chess game: asked why the knight was lost, an arrow and a bubble show the square that was guarded"></p>
 
 ## Speech
 
-Speech input understands **Turkish only** for now. It runs on your PC: sound is not saved and not sent anywhere, only the resulting text goes to the model as your task. The speech model (68 MB) is downloaded from its publisher the first time you use it.
+Speak **Turkish or English**; the TR/EN button beside the microphone switches. Speech recognition runs on your PC: sound is not saved and not sent anywhere, only the resulting text goes to the model as your task. The speech model of a language (68 MB) is downloaded the first time you use it.
 
-Turkish speech recognition: **Powered by mihu** ([turkish-stt-66m-v2](https://huggingface.co/mihuai/turkish-stt-66m-v2), mihu Community License). The model is not part of this repository.
+Turkish: **Powered by mihu** ([turkish-stt-66m-v2](https://huggingface.co/mihuai/turkish-stt-66m-v2), mihu Community License). English: [Kroko ASR](https://huggingface.co/Banafo/Kroko-ASR) community model by Banafo (CC BY-SA). The models are not part of this repository.
 
-**While it works, it keeps listening** if you started the task by voice. Say "bu sefer d4 oyna" and the model stops thinking, reads your words and changes course. Say only "dur" and it stops at once, without asking a model. Listening costs nothing. It can also pick up other people or a video; the microphone button turns it off or on.
+**While it works, it keeps listening** if you started the task by voice. Say "play d4 this time" and the model stops thinking, reads your words and changes course. Say only "stop" and it stops at once, without asking a model. Listening costs nothing. It can also pick up other people or a video; the microphone button turns it off or on.
 
 ## Privacy and safety
 
