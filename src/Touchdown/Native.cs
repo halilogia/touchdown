@@ -22,6 +22,16 @@ internal static class Native
     public delegate IntPtr HookProc(int code, IntPtr wParam, IntPtr lParam);
 
     [DllImport("user32.dll", SetLastError = true)] public static extern uint SendInput(uint count, Input[] inputs, int size);
+    [StructLayout(LayoutKind.Sequential)] public struct LastInput { public uint size, time; }
+    [DllImport("user32.dll")] private static extern bool GetLastInputInfo(ref LastInput info);
+    /// <summary>Milliseconds since the mouse or keyboard was last used.</summary>
+    public static uint IdleTime()
+    {
+        var info = new LastInput { size = 8 };
+        return GetLastInputInfo(ref info) ? unchecked((uint)Environment.TickCount - info.time) : 0;
+    }
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, EntryPoint = "VkKeyScanW")] public static extern short VkKeyScan(char c);
     [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
     [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr window, out uint process);

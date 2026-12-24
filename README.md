@@ -9,7 +9,7 @@
 </p>
 <p align="center">English · <a href="README.tr.md">Türkçe</a></p>
 
-<p align="center"><img src="screenshots/v0.4.0/bar-en.png" width="620" alt="The Touchdown bar: ready for a task, asking for approval, and showing a result"></p>
+<p align="center"><img src="screenshots/v0.7.0/bar-en.png" width="620" alt="The Touchdown bar: ready for a task, asking for approval, and working"></p>
 
 Touchdown is a small bar at the top of your screen. Type or say a task; it looks at the screen, clicks and types, and shows every step with its time and cost. It uses inexpensive cloud models through your own [OpenRouter](https://openrouter.ai) key.
 
@@ -49,7 +49,7 @@ The shortcut can be changed to Ctrl+Shift+Space in settings.
 
 ## Answers on the screen
 
-Ask about what you see, such as "where do I change the size?", and it answers on the screen itself with bubbles, arrows and frames instead of clicking for you. You can keep working under the drawings. **Esc** removes them; otherwise they go away by themselves once there was time to read them (8 to 30 seconds).
+Ask about what you see, such as "where do I change the size?", and it answers on the screen itself with bubbles, arrows and frames instead of clicking for you. You can keep working under the drawings. **Esc** removes them, and you can ask for it too; otherwise they go away by themselves once there was time to read them (8 to 30 seconds).
 
 <p align="center"><img src="screenshots/v0.6.1/drawing-en.png" width="620" alt="Example drawings on an empty page: a framed field, an arrow and a bubble"></p>
 

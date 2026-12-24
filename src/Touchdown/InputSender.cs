@@ -77,6 +77,28 @@ internal static class InputSender
         foreach (var key in keys.Reverse()) Key(key, '\0', KeyUp);
     }
 
+    /// <summary>Presses letters one by one as real keys at a pace, for instruments and games that ignore text typed at once. A space is a rest.</summary>
+    public static async Task PlayAsync(string text, int intervalMs, CancellationToken ct)
+    {
+        foreach (var c in text)
+        {
+            var pressed = KeysFor(c, Native.VkKeyScan(c));
+            if (pressed.Length == 0) { await Task.Delay(intervalMs, ct); continue; }
+            foreach (var key in pressed) Key(key, '\0', 0);
+            try { await Task.Delay(intervalMs * 2 / 3, ct); }
+            finally { foreach (var key in pressed.Reverse()) Key(key, '\0', KeyUp); }
+            await Task.Delay(intervalMs - intervalMs * 2 / 3, ct);
+        }
+    }
+
+    /// <summary>The keys that write a letter on this keyboard. Nothing for a rest, for letters it does not have and for those that need Ctrl or Alt.</summary>
+    internal static ushort[] KeysFor(char c, short scan)
+    {
+        if (char.IsWhiteSpace(c) || scan == -1 || (scan >> 8 & 6) != 0) return [];
+        var code = (ushort)(scan & 0xFF);
+        return (scan >> 8 & 1) != 0 ? [0x10, code] : [code];
+    }
+
     public static async Task TypeAsync(string text, CancellationToken ct)
     {
         foreach (var c in text.Replace("\r\n", "\n"))

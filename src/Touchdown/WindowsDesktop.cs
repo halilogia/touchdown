@@ -59,6 +59,18 @@ public sealed class WindowsDesktop(IUserSurface user) : IDesktop
         return Seen(area) is { } seen && ScreenWatch.Differs(seen, Grey(area));
     }
 
+    public bool TargetsChanged(IReadOnlyList<AgentAction> actions, ScreenView view)
+    {
+        foreach (var a in actions.Where(a => a.Op is "click" or "double_click" or "right_click" or "drag"))
+        {
+            var element = view.Elements.FirstOrDefault(e => e.Id == a.Id);
+            double x = element?.X ?? a.X, y = element?.Y ?? a.Y;
+            var area = OnScreen(new Region(x - 20, y - 20, 40, 40), view);
+            if (area != Bounds && Seen(area) is { } seen && ScreenWatch.Differs(seen, Grey(area), ScreenWatch.ReplacedCells)) return true;
+        }
+        return false;
+    }
+
     private static Rectangle OnScreen(Region? region, ScreenView view)
     {
         if (region is null) return Bounds;
@@ -78,6 +90,7 @@ public sealed class WindowsDesktop(IUserSurface user) : IDesktop
     public async Task<ActionResult> RunAsync(AgentAction action, ScreenView view, CancellationToken ct)
     {
         if (Drawing.IsKind(action.Op)) return Draw(action, view);
+        if (action.Op == "clear") { user.ClearDrawings(); return new(true, ""); }
         if (action.Op == "pause")
         {
             await Task.Delay(Math.Clamp(action.Amount, 50, 3000), ct);
@@ -135,7 +148,8 @@ public sealed class WindowsDesktop(IUserSurface user) : IDesktop
             if (focused?.Password == true) return new(false, "this is a password field; only the user types there");
             bool sends = text.Contains('\n') && SafetyRules.SendsOnEnter(focused?.Name);
             if ((action.Risky || sends) && !await user.AskAsync(T("Şu metin yazılsın mı?", "Type this text?") + $"\n{text}", ct)) return Refused;
-            await InputSender.TypeAsync(text, ct);
+            if (action.Amount > 0) await InputSender.PlayAsync(text, Math.Clamp(action.Amount, 30, 2000), ct);
+            else await InputSender.TypeAsync(text, ct);
             return new(true, "");
         }
 

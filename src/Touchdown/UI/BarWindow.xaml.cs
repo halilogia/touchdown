@@ -349,7 +349,20 @@ public partial class BarWindow : Window, IUserSurface
             Ending.Stopped => (T("Durduruldu", "Stopped"), "#A9A69E"),
             _ => (T("Hata", "Error"), "#FF7A63")
         };
-        ShowEnd(title, result.Message, color, FactLine(result.Turns, result.Duration, result.Cost));
+        var facts = FactLine(result.Turns, result.Duration, result.Cost);
+        ShowEnd(title, result.Message, color, facts);
+        if (result.Ending is not (Ending.Finished or Ending.Stopped)) return;
+        // Good news needs no place in the bar: it hangs below it as a bubble for a while and stays in the logo's tooltip.
+        StatusPanel.Visibility = Visibility.Collapsed;
+        Dot.ToolTip = $"{result.Message}\n{facts}";
+        if (result.Ending == Ending.Finished && !_drawings.IsVisible && result.Message.Length > 0 && Native.GetWindowRect(_handle, out var bar))
+        {
+            var text = result.Message.Length > 700 ? result.Message[..700] + "…" : result.Message;
+            Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () =>
+            {
+                if (_running is null && Native.GetWindowRect(_handle, out bar)) _drawings.Draw(new Drawing("bubble", (bar.Left + bar.Right) / 2.0, bar.Bottom, 0, 0, text));
+            });
+        }
     }
 
     private void ShowEnd(string title, string message, string color, string facts)

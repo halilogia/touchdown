@@ -22,6 +22,7 @@ internal sealed class DrawingLayer : Window
     private readonly List<Rect> _taken = [];
     private readonly DispatcherTimer _forget = new();
     private int _letters;
+    private long _shownAt;
     private IntPtr _handle;
 
     public DrawingLayer()
@@ -41,7 +42,12 @@ internal sealed class DrawingLayer : Window
             Native.SetExtendedStyle(_handle, Native.ClickThrough | Native.NoActivate | Native.ToolWindow, true);
             Native.HideFromScreenshots(_handle);
         };
-        _forget.Tick += (_, _) => Clear();
+        _forget.Tick += (_, _) =>
+        {
+            // Nobody has touched the PC since it was shown, so perhaps nobody has seen it yet.
+            if (Native.IdleTime() > Environment.TickCount64 - _shownAt) { _forget.Interval = TimeSpan.FromSeconds(4); return; }
+            Clear();
+        };
     }
 
     internal Canvas Drawings => _canvas;
@@ -65,6 +71,7 @@ internal sealed class DrawingLayer : Window
         Add(drawing with { X = drawing.X / scale, Y = drawing.Y / scale, X2 = drawing.X2 / scale, Y2 = drawing.Y2 / scale },
             new Size(screen.Width / scale, screen.Height / scale));
         _letters += drawing.Text.Length;
+        _shownAt = Environment.TickCount64;
         _forget.Stop();
         _forget.Interval = ReadingTime(_letters);
         _forget.Start();

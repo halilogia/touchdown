@@ -80,7 +80,7 @@ internal sealed class TurkishRecognizer : IDisposable
 internal sealed class SpeechEnd(bool duringTask = false)
 {
     // Long tasks are said with pauses for thought, so a short breath must not start the task.
-    private readonly double _quietAfterSpeech = duringTask ? 1.0 : 1.8;
+    private readonly double _quietAfterSpeech = duringTask ? 1.4 : 1.8;
     private const double UnchangedText = 0.8, NoisyRoom = 3.5, NothingSaid = 8, Longest = 60;
     private double _time, _lastLoud, _lastText;
     private bool _hasText;

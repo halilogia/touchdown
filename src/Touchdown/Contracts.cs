@@ -50,6 +50,8 @@ public interface IDesktop
     Task<bool> WaitForChangeAsync(Region? region, ScreenView view, bool afterActions, bool forReply, TimeSpan limit, CancellationToken ct);
     /// <summary>True when the region no longer looks as it did in the last look.</summary>
     bool ChangedSinceLook(Region region, ScreenView view);
+    /// <summary>True when something else now stands where one of these steps would click.</summary>
+    bool TargetsChanged(IReadOnlyList<AgentAction> actions, ScreenView view);
     Task SettleAsync(CancellationToken ct);
 }
 

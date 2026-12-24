@@ -3,7 +3,7 @@
 <p align="center"><b>Windows bilgisayarına bir iş ver, bittiği kanıtlanana kadar çalışsın.</b></p>
 <p align="center"><a href="README.md">English</a> · Türkçe</p>
 
-<p align="center"><img src="screenshots/v0.4.0/bar-tr.png" width="620" alt="Touchdown çubuğu: iş bekliyor, onay soruyor ve sonucu gösteriyor"></p>
+<p align="center"><img src="screenshots/v0.7.0/bar-tr.png" width="620" alt="Touchdown çubuğu: iş bekliyor, onay soruyor ve çalışıyor"></p>
 
 Touchdown ekranın üstünde duran küçük bir çubuktur. İşi yazarsın veya söylersin; ekrana bakar, tıklar, yazar ve her adımı süresi ve maliyetiyle gösterir. Kendi [OpenRouter](https://openrouter.ai) anahtarınla ucuz bulut modellerini kullanır.
 
@@ -41,7 +41,7 @@ Kısayol ayarlardan Ctrl+Shift+Boşluk yapılabilir.
 
 ## Ekranda cevap
 
-Gördüğün bir şeyi sor, örneğin "boyutu nereden değiştiririm?". Senin yerine tıklamak yerine ekranın üstüne baloncuk, ok ve çerçeveyle cevap verir. Çizimler dururken çalışmaya devam edebilirsin. **Esc** siler; silmezsen okuyacak kadar durup kendiliğinden kaybolur (8-30 saniye).
+Gördüğün bir şeyi sor, örneğin "boyutu nereden değiştiririm?". Senin yerine tıklamak yerine ekranın üstüne baloncuk, ok ve çerçeveyle cevap verir. Çizimler dururken çalışmaya devam edebilirsin. **Esc** siler, sözle de sildirebilirsin; silmezsen okuyacak kadar durup kendiliğinden kaybolur (8-30 saniye).
 
 <p align="center"><img src="screenshots/v0.6.1/drawing-tr.png" width="620" alt="Boş sayfada örnek çizimler: çerçeveli alan, ok ve baloncuk"></p>
 

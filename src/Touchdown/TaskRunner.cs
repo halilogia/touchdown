@@ -87,15 +87,15 @@ public sealed class TaskRunner(IModel model, IDesktop desktop, IRunLog log, Limi
                 log.Write("turn", new { turn, effort = used, reply.Seconds, reply.OutputTokens, reply.Cost, reply.Provider, reply.Problems, view.Window, elements = view.Elements.Count, plan });
 
                 // The other side may have acted while the model was thinking; a step for the old position would be wrong.
-                if (watched is not null && !askedAgain && plan.Actions.Count > 0 && desktop.ChangedSinceLook(watched, view))
+                if (!askedAgain && plan.Actions.Count > 0 && ((watched is not null && desktop.ChangedSinceLook(watched, view)) || desktop.TargetsChanged(plan.Actions, view)))
                 {
                     askedAgain = true;
                     log.Write("outdated", new { turn });
                     continue;
                 }
                 askedAgain = false;
-                // Any kind of wait counts: models often ask for the wrong one after a move in a game.
-                watched = plan.WaitForChange ? plan.WaitRegion ?? watched : null;
+                // Only for the other side: a page that loads or has moving parts changes all the time.
+                watched = plan.WaitForReply ? plan.WaitRegion ?? watched : null;
 
                 var results = new List<string>();
                 bool acted = false, failed = false;
@@ -179,6 +179,7 @@ public sealed class TaskRunner(IModel model, IDesktop desktop, IRunLog log, Limi
     private static string Describe(AgentAction a) => a.Op switch
     {
         "bubble" or "arrow" or "box" => $"showed the user a {a.Op} \"{a.Text}\"",
+        "clear" => "removed the drawings",
         "type" => $"type \"{a.Text}\"",
         "key" => $"key {a.Text}",
         "open_url" => $"open_url {a.Text}",

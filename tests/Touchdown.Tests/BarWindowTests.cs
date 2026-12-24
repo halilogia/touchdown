@@ -112,8 +112,11 @@ public class BarWindowTests
             Draw("approval-" + language);
             Part<Button>("AllowButton").RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
             Pump(200);
+            Part<TextBlock>("PhaseText").Text = Texts.T("Yapıyor", "Working");
+            Part<TextBlock>("StatusText").Text = Texts.T("Sıra bizde. At g1'den f3'e oynanıyor.", "Our turn. Moving the knight from g1 to f3.");
+            Part<TextBlock>("Facts").Text = Texts.T("8. adım  ·  0:39  ·  0,008 dolar", "Step 8  ·  0:39  ·  $0.008");
+            Draw("working-" + language);
             _bar.ShowResult(new RunResult(Ending.Finished, Texts.T("Oyunu şah mat ile kazandık.", "Won the game by checkmate."), 24, 0.031, TimeSpan.FromSeconds(233)));
-            Draw("done-" + language);
         }
     }
 
@@ -137,8 +140,8 @@ public class BarWindowTests
         _bar.ShowWorking(true);
         Assert.That(Part<Button>("StopButton").Visibility, Is.EqualTo(Visibility.Visible));
         _bar.ShowResult(new RunResult(Ending.Finished, "Maçı kazandım.", 12, 0.05, TimeSpan.FromSeconds(83)));
-        Assert.That(Part<TextBlock>("StatusText").Text, Is.EqualTo("Bitti: Maçı kazandım."));
-        Assert.That(Part<TextBlock>("Facts").Text, Is.EqualTo("12. adım  ·  1:23  ·  0,050 dolar"));
+        Assert.That(Part<StackPanel>("StatusPanel").Visibility, Is.EqualTo(Visibility.Collapsed));
+        Assert.That(Part<System.Windows.Shapes.Path>("Dot").ToolTip, Is.EqualTo("Maçı kazandım.\n12. adım  ·  1:23  ·  0,050 dolar"));
         Assert.That(Part<TextBox>("Goal").Visibility, Is.EqualTo(Visibility.Visible));
         Assert.That(Part<Button>("StopButton").Visibility, Is.EqualTo(Visibility.Collapsed));
     }

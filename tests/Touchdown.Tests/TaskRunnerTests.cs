@@ -34,6 +34,8 @@ public class TaskRunnerTests
         public bool Changed;
         public int Actions;
         public bool ChangedSinceLook(Region r, ScreenView v) => Changed;
+        public Queue<bool> Targets = new();
+        public bool TargetsChanged(IReadOnlyList<AgentAction> a, ScreenView v) => Targets.TryDequeue(out var changed) && changed;
         public Task SettleAsync(CancellationToken ct) => Task.CompletedTask;
     }
 
@@ -182,12 +184,31 @@ public class TaskRunnerTests
     public async Task StepForAnOldPosition_IsNotDone()
     {
         // The second chess trial: the opponent moved while the model was thinking, and three moves were played on the old board.
-        var move = Turn("continue", Click) with { WaitForChange = true, WaitRegion = new Region(0, 0, 50, 50) };
+        var move = Turn("continue", Click) with { WaitForChange = true, WaitForReply = true, WaitRegion = new Region(0, 0, 50, 50) };
         var desktop = new FakeDesktop { Changed = true };
         var model = new FakeModel([move, move, move, Turn("finished")], true);
         var result = await new TaskRunner(model, desktop, new NoLog(), new Limits(), _ => { }).RunAsync("maç", default);
         Assert.That(result.Ending, Is.EqualTo(Ending.Finished));
         Assert.That(desktop.Actions, Is.EqualTo(2), "the first and the renewed decision act, the outdated one does not");
+    }
+
+    [Test]
+    public async Task MovingPage_DoesNotCancelSteps_ButAReplacedTargetDoes()
+    {
+        // The piano page: three good clicks were dropped because something else on the page moved.
+        var click = Turn("continue", Click) with { WaitForChange = true, WaitRegion = new Region(0, 0, 90, 90) };
+        var desktop = new FakeDesktop { Changed = true, Targets = new([false, false, true, false]) };
+        await new TaskRunner(new FakeModel([click, click, click, click, Turn("finished")], true), desktop, new NoLog(), new Limits(), _ => { }).RunAsync("piyano", default);
+        Assert.That(desktop.Actions, Is.EqualTo(3));
+    }
+
+    [Test]
+    public void PlayedLetters_AreRealKeys()
+    {
+        Assert.That(InputSender.KeysFor('a', 0x0041), Is.EqualTo(new ushort[] { 0x41 }));
+        Assert.That(InputSender.KeysFor('A', 0x0141), Is.EqualTo(new ushort[] { 0x10, 0x41 }));
+        Assert.That(InputSender.KeysFor(' ', 0x0020), Is.Empty);
+        Assert.That(InputSender.KeysFor('@', 0x0651), Is.Empty);
     }
 
     [Test]

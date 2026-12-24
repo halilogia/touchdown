@@ -11,11 +11,14 @@ public static class ScreenWatch
     public static readonly TimeSpan Restless = TimeSpan.FromSeconds(3);
     private const int CellDifference = 12, ChangedCells = 10;
 
-    public static bool Differs(byte[] a, byte[] b)
+    /// <summary>For the small area around a click: a blinking cursor is not a change, something else standing there is.</summary>
+    public const int ReplacedCells = GridWidth * GridHeight * 15 / 100;
+
+    public static bool Differs(byte[] a, byte[] b, int cells = ChangedCells)
     {
         int changed = 0;
         for (int i = 0; i < a.Length; i++)
-            if (Math.Abs(a[i] - b[i]) > CellDifference && ++changed >= ChangedCells)
+            if (Math.Abs(a[i] - b[i]) > CellDifference && ++changed >= cells)
                 return true;
         return false;
     }
