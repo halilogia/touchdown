@@ -1,0 +1,8 @@
+bin/
+obj/
+.vs/
+.agents/
+*.user
+*.log
+*.key
+.env

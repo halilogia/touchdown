@@ -1,0 +1,44 @@
+namespace Inis;
+
+/// <summary>One step the model asks for. Coordinates are pixels of the screenshot it was given.</summary>
+public sealed record AgentAction(
+    string Op, double X = 0, double Y = 0, double X2 = 0, double Y2 = 0,
+    int? Id = null, string? Text = null, int Amount = 0, bool Risky = false);
+
+public sealed record Region(double X, double Y, double Width, double Height);
+
+public sealed record Plan(
+    string Observation, string Notes, IReadOnlyList<AgentAction> Actions,
+    bool WaitForChange, int MaxWaitSeconds, Region? WaitRegion,
+    string Status, string Message, bool NextIsHard);
+
+public sealed record Verdict(bool Complete, string Missing);
+
+public sealed record Reply<T>(T Value, double Cost, double Seconds, int OutputTokens);
+
+public sealed record ScreenElement(int Id, string Kind, string Name, int X, int Y);
+
+public sealed record ScreenView(byte[] Jpeg, int Width, int Height, string Window, IReadOnlyList<ScreenElement> Elements);
+
+public sealed record ActionResult(bool Ok, string Detail);
+
+public interface IModel
+{
+    Task<Reply<Plan>> DecideAsync(string goal, string history, ScreenView view, string effort, CancellationToken ct);
+    Task<Reply<Verdict>> VerifyAsync(string goal, string history, string claim, ScreenView view, CancellationToken ct);
+}
+
+public interface IDesktop
+{
+    Task<ScreenView> LookAsync(CancellationToken ct);
+    Task<ActionResult> RunAsync(AgentAction action, ScreenView view, CancellationToken ct);
+    /// <summary>Watches the screen without asking the model. Returns true when it changed and came to rest.</summary>
+    Task<bool> WaitForChangeAsync(Region? region, ScreenView view, TimeSpan limit, CancellationToken ct);
+    Task SettleAsync(CancellationToken ct);
+}
+
+public interface IRunLog
+{
+    void Write(string kind, object data);
+    void Picture(int turn, byte[] jpeg);
+}
