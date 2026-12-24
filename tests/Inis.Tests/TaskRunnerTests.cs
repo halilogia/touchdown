@@ -30,7 +30,7 @@ public class TaskRunnerTests
     {
         public Task<ScreenView> LookAsync(CancellationToken ct) => Task.FromResult(new ScreenView([], 100, 100, "test", []));
         public Task<ActionResult> RunAsync(AgentAction a, ScreenView v, CancellationToken ct) => Task.FromResult(new ActionResult(true, ""));
-        public Task<bool> WaitForChangeAsync(Region? r, ScreenView v, TimeSpan l, CancellationToken ct) => Task.FromResult(true);
+        public Task<bool> WaitForChangeAsync(Region? r, ScreenView v, bool a, TimeSpan l, CancellationToken ct) => Task.FromResult(true);
         public Task SettleAsync(CancellationToken ct) => Task.CompletedTask;
     }
 
@@ -139,6 +139,40 @@ public class TaskRunnerTests
         Assert.That(await ScreenWatch.WaitAsync(() => ++looks < 4 ? still : moved, TimeSpan.FromSeconds(5), TimeSpan.FromMilliseconds(30), default, 5));
         Assert.That(looks, Is.LessThan(100));
         Assert.That(await ScreenWatch.WaitAsync(() => still, TimeSpan.FromMilliseconds(60), TimeSpan.FromMilliseconds(30), default, 5), Is.False);
+    }
+
+    [Test]
+    public async Task ScreenWatch_SeesAChangeThatCameBeforeTheWait()
+    {
+        // The first chess trial: the opponent moved while the model was thinking, and the program then waited 60 s.
+        var size = ScreenWatch.GridWidth * ScreenWatch.GridHeight;
+        var moved = new byte[size];
+        Array.Fill(moved, (byte)200, 0, 40);
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        Assert.That(await ScreenWatch.WaitAsync(() => moved, TimeSpan.FromSeconds(20), TimeSpan.FromMilliseconds(30), default, 5, seen: new byte[size]));
+        Assert.That(clock.Elapsed.TotalSeconds, Is.LessThan(2));
+    }
+
+    [Test]
+    public async Task ScreenWatch_DoesNotWaitForeverOnAMovingPage()
+    {
+        var size = ScreenWatch.GridWidth * ScreenWatch.GridHeight;
+        int looks = 0;
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        Assert.That(await ScreenWatch.WaitAsync(() => { var a = new byte[size]; Array.Fill(a, (byte)(++looks % 2 * 200)); return a; },
+            TimeSpan.FromSeconds(20), TimeSpan.FromMilliseconds(400), default, 20));
+        Assert.That(clock.Elapsed.TotalSeconds, Is.LessThan(5));
+    }
+
+    [Test]
+    public void SeenPart_MatchesAFreshPictureOfTheSamePart()
+    {
+        // A wait compares a part of the old full picture with a new picture of only that part.
+        using var full = new System.Drawing.Bitmap(400, 300, System.Drawing.Imaging.PixelFormat.Format24bppRgb);
+        for (int x = 0; x < 400; x++) for (int y = 0; y < 300; y++) full.SetPixel(x, y, (x / 25 + y / 25) % 2 == 0 ? System.Drawing.Color.White : System.Drawing.Color.Black);
+        var part = new System.Drawing.Rectangle(110, 60, 200, 200);
+        using var fresh = full.Clone(part, full.PixelFormat);
+        Assert.That(ScreenWatch.Differs(WindowsDesktop.Grey(full, part), WindowsDesktop.Grey(fresh, new System.Drawing.Rectangle(0, 0, 200, 200))), Is.False);
     }
 
     [Test]

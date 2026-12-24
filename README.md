@@ -20,7 +20,7 @@ Derleme: `dotnet build -c Release`. Test: `dotnet test`.
 
 1. Ekranın görüntüsü, görünen düğmeler ve önceki adımların notu modele gider.
 2. Model adımları gönderir, program uygular.
-3. Rakibin hamlesi gibi bir şey beklenecekse program ekranı kendisi izler, model çağrılmaz.
+3. Rakibin hamlesi gibi bir şey beklenecekse program ekranı kendisi izler, model çağrılmaz. Karşılaştırma modelin son gördüğü ekranla yapılır; model düşünürken gelen hamle kaçmaz. Sürekli hareket eden sayfada en çok 3 saniye durulma beklenir.
 4. Model "bitti" derse ayrı bir kontrol yeni ekrana bakar. Kanıt yoksa iş sürer.
 5. Model pes ederse bir kez kendi karar vermesi istenir. Ancak ikinci kez aynı şeyi söylerse durur.
 

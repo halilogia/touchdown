@@ -14,7 +14,7 @@ public sealed record Plan(
 
 public sealed record Verdict(bool Complete, string Missing);
 
-public sealed record Reply<T>(T Value, double Cost, double Seconds, int OutputTokens);
+public sealed record Reply<T>(T Value, double Cost, double Seconds, int OutputTokens, string Provider = "", string Problems = "");
 
 public sealed record ScreenElement(int Id, string Kind, string Name, int X, int Y);
 
@@ -37,8 +37,8 @@ public interface IDesktop
 {
     Task<ScreenView> LookAsync(CancellationToken ct);
     Task<ActionResult> RunAsync(AgentAction action, ScreenView view, CancellationToken ct);
-    /// <summary>Watches the screen without asking the model. Returns true when it changed and came to rest.</summary>
-    Task<bool> WaitForChangeAsync(Region? region, ScreenView view, TimeSpan limit, CancellationToken ct);
+    /// <summary>Watches the screen without asking the model. Returns true when it differs from the last look and came to rest.</summary>
+    Task<bool> WaitForChangeAsync(Region? region, ScreenView view, bool afterActions, TimeSpan limit, CancellationToken ct);
     Task SettleAsync(CancellationToken ct);
 }
 

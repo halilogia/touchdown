@@ -12,16 +12,20 @@ public sealed class OpenRouterModel(HttpClient http, string apiKey, string model
 {
     private const string Endpoint = "https://openrouter.ai/api/v1/chat/completions";
 
+    /// <summary>A normal quick turn is about 1000 tokens. One that runs away is cut and asked again.</summary>
+    private const int LowEffortTokens = 3000;
+
     private const string PlanPrompt = """
         You operate a Windows PC for the user, turn by turn, until their task is completely finished. Each turn you get one fresh screenshot, a list of elements, your own notes and what you did before. Answer only by calling `act`.
 
         Working:
         - Coordinates are pixels of the screenshot. Prefer an element `id` from the list when it is the right target.
         - Put steps that belong together in one turn (click a field, type, press enter). Stop before a step that depends on a result you have not seen.
-        - Old screenshots are not kept. Write everything you will need later into `notes` (results found, whose turn it is, which side you play, what is left). `notes` replaces the previous notes, so repeat what is still needed.
+        - Be quick: every word you write costs time. Do not add pauses or wait turns for the screen to settle, the program does that.
+        - Old screenshots are not kept. `notes` is your memory: lasting facts you will need later (results found, which side you play, where the board squares are, what is left). Your notes stay until you send new ones, so leave `notes` out unless a lasting fact changed. New notes replace all old ones. Do not record what the screen shows anyway, such as the moves of a game.
         - If a step did not have the expected effect, try another way instead of repeating it.
-        - To open a program: key win, type its name, key enter. To open a site: open_url, only with an address you are sure of; otherwise search.
-        - When something else has to happen first (page loading, an opponent's move), set wait_for_change with a region around the part that will change. The program then watches the screen for free. If it is already changed, do not wait.
+        - To open a program: key win, type its name, key enter. To open a site: open_url (it opens the browser itself, do not start one first), only with an address you are sure of; otherwise search.
+        - When something else has to happen first (page loading, an opponent's move), set wait_for_change with a region around the part that will change. The program then watches the screen for free. Set it in the same turn as your own move, not in a turn of its own. If it is already changed, do not wait.
 
         Finishing:
         - status is `continue` until every part of the task is done. One step or one move is not the task. A game is finished only at its result screen.
@@ -40,8 +44,8 @@ public sealed class OpenRouterModel(HttpClient http, string apiKey, string model
 
     private static readonly JsonNode ActTool = JsonNode.Parse("""
         {"type":"function","function":{"name":"act","description":"The next steps on the PC.","parameters":{"type":"object","properties":{
-          "observation":{"type":"string","description":"What the screen shows now and whether the last steps worked. One or two short sentences in Turkish."},
-          "notes":{"type":"string","description":"Everything to remember for later turns."},
+          "observation":{"type":"string","description":"What the screen shows now and whether the last steps worked. At most 12 words, in Turkish."},
+          "notes":{"type":"string","description":"Lasting facts for later turns. Leave out to keep the current notes."},
           "actions":{"type":"array","items":{"type":"object","properties":{
             "op":{"type":"string","enum":["click","double_click","right_click","move","drag","scroll","type","key","open_url","pause"]},
             "id":{"type":"integer","description":"Element from the list, instead of x and y."},
@@ -56,7 +60,7 @@ public sealed class OpenRouterModel(HttpClient http, string apiKey, string model
           "status":{"type":"string","enum":["continue","finished","blocked"]},
           "message":{"type":"string","description":"For finished or blocked: what the user should know, in Turkish."},
           "next_is_hard":{"type":"boolean"}},
-          "required":["observation","notes","actions","status"]}}}
+          "required":["observation","actions","status"]}}}
         """)!;
 
     private static readonly JsonNode VerdictTool = JsonNode.Parse("""
@@ -91,12 +95,14 @@ public sealed class OpenRouterModel(HttpClient http, string apiKey, string model
         var clock = Stopwatch.StartNew();
         double cost = 0;
         string problem = "";
+        var problems = new List<string>();
         for (int attempt = 1; attempt <= 3; attempt++)
         {
+            bool badAnswer = false;
             var body = new JsonObject
             {
                 ["model"] = modelId,
-                ["max_tokens"] = 16000,
+                ["max_tokens"] = effort == "low" ? LowEffortTokens : 16000,
                 ["reasoning"] = new JsonObject { ["effort"] = SupportedEffort(effort) },
                 ["usage"] = new JsonObject { ["include"] = true },
                 ["tools"] = new JsonArray(tool.DeepClone()),
@@ -148,9 +154,11 @@ public sealed class OpenRouterModel(HttpClient http, string apiKey, string model
                     if (PlanReader.ToolArguments(root) is { } arguments)
                     {
                         using var parsed = JsonDocument.Parse(arguments);
-                        return new Reply<T>(read(parsed.RootElement), cost, clock.Elapsed.TotalSeconds, tokens);
+                        var provider = root.TryGetProperty("provider", out var p) && p.ValueKind == JsonValueKind.String ? p.GetString()! : "";
+                        return new Reply<T>(read(parsed.RootElement), cost, clock.Elapsed.TotalSeconds, tokens, provider, string.Join(" | ", problems));
                     }
                     problem = "Model geçerli bir adım göndermedi.";
+                    badAnswer = true;
                 }
             }
             catch (OperationCanceledException) when (!ct.IsCancellationRequested) { problem = "Model 120 saniyede yanıt vermedi."; }
@@ -158,9 +166,12 @@ public sealed class OpenRouterModel(HttpClient http, string apiKey, string model
             catch (Exception error) when (error is JsonException or InvalidOperationException or FormatException)
             {
                 problem = "Modelin yanıtı okunamadı.";
+                badAnswer = true;
             }
 
-            if (attempt < 3)
+            problems.Add($"{clock.Elapsed.TotalSeconds:0.0} s: {problem}");
+            // Only a busy or unreachable service needs a pause; a bad answer can be asked again at once.
+            if (attempt < 3 && !badAnswer)
                 await Task.Delay(TimeSpan.FromSeconds(attempt * 2), ct);
         }
         throw new ModelException(problem);

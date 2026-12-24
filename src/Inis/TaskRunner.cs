@@ -50,7 +50,7 @@ public sealed class TaskRunner(IModel model, IDesktop desktop, IRunLog log, Limi
                 var plan = reply.Value;
                 cost += reply.Cost;
                 report(new Progress(Phase.Acting, turn, cost, plan.Observation));
-                log.Write("turn", new { turn, effort = used, reply.Seconds, reply.OutputTokens, reply.Cost, view.Window, elements = view.Elements.Count, plan });
+                log.Write("turn", new { turn, effort = used, reply.Seconds, reply.OutputTokens, reply.Cost, reply.Provider, reply.Problems, view.Window, elements = view.Elements.Count, plan });
 
                 var results = new List<string>();
                 bool acted = false, failed = false;
@@ -68,7 +68,7 @@ public sealed class TaskRunner(IModel model, IDesktop desktop, IRunLog log, Limi
                 {
                     report(new Progress(Phase.Waiting, turn, cost));
                     var limit = TimeSpan.FromSeconds(Math.Clamp(plan.MaxWaitSeconds, 2, 120));
-                    changed = await desktop.WaitForChangeAsync(plan.WaitRegion, view, limit, ct);
+                    changed = await desktop.WaitForChangeAsync(plan.WaitRegion, view, acted, limit, ct);
                     results.Add(changed ? "waited: the screen changed" : $"waited {limit.TotalSeconds:0} s: nothing changed");
                 }
                 else if (acted)

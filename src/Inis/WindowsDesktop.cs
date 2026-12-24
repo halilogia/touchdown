@@ -20,6 +20,9 @@ public sealed class WindowsDesktop(IUserSurface user) : IDesktop
     private const int PictureWidth = 1280;
     private static readonly ImageCodecInfo Jpeg = ImageCodecInfo.GetImageEncoders().First(c => c.FormatID == ImageFormat.Jpeg.Guid);
 
+    /// <summary>The screen as the model last saw it, the starting point for waiting.</summary>
+    private Bitmap? _seen;
+
     private static Rectangle Bounds => System.Windows.Forms.Screen.PrimaryScreen!.Bounds;
 
     public async Task<ScreenView> LookAsync(CancellationToken ct)
@@ -29,14 +32,16 @@ public sealed class WindowsDesktop(IUserSurface user) : IDesktop
         int width = (int)(bounds.Width * scale), height = (int)(bounds.Height * scale);
         var window = Native.GetForegroundWindow();
         var elements = ElementReader.ReadAsync(window, width, height, scale, ct);
-        var picture = Picture(bounds, width, height);
+        _seen?.Dispose();
+        _seen = Capture(bounds);
+        var picture = Picture(_seen, width, height);
         return new ScreenView(picture, width, height, $"{Native.WindowTitle(window)} ({Native.ProcessName(window)})", await elements);
     }
 
     public Task SettleAsync(CancellationToken ct) =>
         ScreenWatch.WaitAsync(() => Grey(Bounds), TimeSpan.FromMilliseconds(900), TimeSpan.FromMilliseconds(300), ct);
 
-    public Task<bool> WaitForChangeAsync(Region? region, ScreenView view, TimeSpan limit, CancellationToken ct)
+    public Task<bool> WaitForChangeAsync(Region? region, ScreenView view, bool afterActions, TimeSpan limit, CancellationToken ct)
     {
         var area = Bounds;
         if (region is not null)
@@ -46,7 +51,16 @@ public sealed class WindowsDesktop(IUserSurface user) : IDesktop
             asked.Intersect(Bounds);
             if (asked.Width >= 40 && asked.Height >= 40) area = asked;
         }
-        return ScreenWatch.WaitAsync(() => Grey(area), limit, TimeSpan.FromMilliseconds(1000), ct);
+        byte[]? seen = null;
+        if (_seen is not null && _seen.Size == Bounds.Size)
+        {
+            var inPicture = area;
+            inPicture.Offset(-Bounds.X, -Bounds.Y);
+            seen = Grey(_seen, inPicture);
+        }
+        // After its own step the agent's change shows first and the answer to it a moment later, so rest longer there.
+        var rest = TimeSpan.FromMilliseconds(afterActions ? 1200 : 400);
+        return ScreenWatch.WaitAsync(() => Grey(area), limit, rest, ct, seen: seen);
     }
 
     public async Task<ActionResult> RunAsync(AgentAction action, ScreenView view, CancellationToken ct)
@@ -142,9 +156,9 @@ public sealed class WindowsDesktop(IUserSurface user) : IDesktop
         return new(true, "");
     }
 
-    private static byte[] Picture(Rectangle area, int width, int height)
+    private static byte[] Picture(Bitmap screen, int width, int height)
     {
-        using var small = Grab(area, width, height, InterpolationMode.HighQualityBicubic);
+        using var small = Shrink(screen, new Rectangle(Point.Empty, screen.Size), width, height, InterpolationMode.HighQualityBicubic);
         using var stream = new MemoryStream();
         using var quality = new EncoderParameters(1);
         quality.Param[0] = new EncoderParameter(Encoder.Quality, 85L);
@@ -152,21 +166,36 @@ public sealed class WindowsDesktop(IUserSurface user) : IDesktop
         return stream.ToArray();
     }
 
-    private static Bitmap Grab(Rectangle area, int width, int height, InterpolationMode mode)
+    private static Bitmap Capture(Rectangle area)
     {
-        using var full = new Bitmap(area.Width, area.Height, PixelFormat.Format24bppRgb);
-        using (var g = Graphics.FromImage(full))
-            g.CopyFromScreen(area.Location, Point.Empty, area.Size);
+        var full = new Bitmap(area.Width, area.Height, PixelFormat.Format24bppRgb);
+        using var g = Graphics.FromImage(full);
+        g.CopyFromScreen(area.Location, Point.Empty, area.Size);
+        return full;
+    }
+
+    private static Bitmap Shrink(Bitmap full, Rectangle part, int width, int height, InterpolationMode mode)
+    {
+        // Without clamping, pixels next to the part bleed into its edge and look like a change.
+        using var edges = new ImageAttributes();
+        edges.SetWrapMode(WrapMode.TileFlipXY);
+        using var cut = part.Size == full.Size ? null : full.Clone(part, full.PixelFormat);
         var small = new Bitmap(width, height, PixelFormat.Format24bppRgb);
         using var draw = Graphics.FromImage(small);
         draw.InterpolationMode = mode;
-        draw.DrawImage(full, new Rectangle(0, 0, width, height), new Rectangle(0, 0, area.Width, area.Height), GraphicsUnit.Pixel);
+        draw.DrawImage(cut ?? full, new Rectangle(0, 0, width, height), 0, 0, part.Width, part.Height, GraphicsUnit.Pixel, edges);
         return small;
     }
 
     private static byte[] Grey(Rectangle area)
     {
-        using var small = Grab(area, ScreenWatch.GridWidth, ScreenWatch.GridHeight, InterpolationMode.HighQualityBilinear);
+        using var now = Capture(area);
+        return Grey(now, new Rectangle(Point.Empty, now.Size));
+    }
+
+    internal static byte[] Grey(Bitmap picture, Rectangle part)
+    {
+        using var small = Shrink(picture, part, ScreenWatch.GridWidth, ScreenWatch.GridHeight, InterpolationMode.HighQualityBilinear);
         var data = small.LockBits(new Rectangle(0, 0, small.Width, small.Height), ImageLockMode.ReadOnly, PixelFormat.Format24bppRgb);
         try
         {
