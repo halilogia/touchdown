@@ -20,6 +20,18 @@ public static class ScreenWatch
         return false;
     }
 
+    /// <summary>How long an answer to the agent's own step is waited for before the model looks again.</summary>
+    public static readonly TimeSpan ReplyTime = TimeSpan.FromSeconds(5);
+
+    /// <summary>Waits for the agent's own change and then for the answer to it, such as an opponent's move.</summary>
+    public static async Task<bool> WaitForReplyAsync(Func<byte[]> grab, TimeSpan limit, TimeSpan rest, CancellationToken ct, byte[]? seen, int intervalMs = 150)
+    {
+        if (!await WaitAsync(grab, limit, rest, ct, intervalMs, seen)) return false;
+        // Both changes may already have come together, so this second wait is short and its result does not matter.
+        await WaitAsync(grab, limit < ReplyTime ? limit : ReplyTime, rest, ct, intervalMs);
+        return true;
+    }
+
     /// <summary>
     /// True when something changed and then stayed still for <paramref name="rest"/>. A screen that never rests (clock,
     /// video, advert) counts as changed after <see cref="Restless"/>.

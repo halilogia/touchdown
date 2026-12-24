@@ -19,7 +19,7 @@ internal sealed class VoiceInput : IDisposable
         microphone.RecordingStopped += (_, e) => sound.Writer.TryComplete(e.Exception);
         // Recording starts before the model is loaded, so the first words are kept.
         try { microphone.StartRecording(); }
-        catch (MmException error) { throw new InvalidOperationException("Mikrofon açılamadı. Bağlı olduğunu ve Windows gizlilik ayarında masaüstü uygulamalarına izin verildiğini kontrol et.", error); }
+        catch (MmException error) { throw new InvalidOperationException(T("Mikrofon açılamadı. Bağlı olduğunu ve Windows gizlilik ayarında masaüstü uygulamalarına izin verildiğini kontrol et.", "The microphone could not be opened. Check that it is connected and that Windows privacy settings allow desktop apps to use it."), error); }
 
         try
         {
@@ -42,7 +42,7 @@ internal sealed class VoiceInput : IDisposable
                 return utterance.Finish();
             }, cancel);
         }
-        catch (MmException error) { throw new InvalidOperationException("Mikrofon bağlantısı kesildi.", error); }
+        catch (MmException error) { throw new InvalidOperationException(T("Mikrofon bağlantısı kesildi.", "The microphone was disconnected."), error); }
         finally { microphone.StopRecording(); }
     }
 

@@ -29,8 +29,11 @@ public class TaskRunnerTests
     private sealed class FakeDesktop : IDesktop
     {
         public Task<ScreenView> LookAsync(CancellationToken ct) => Task.FromResult(new ScreenView([], 100, 100, "test", []));
-        public Task<ActionResult> RunAsync(AgentAction a, ScreenView v, CancellationToken ct) => Task.FromResult(new ActionResult(true, ""));
-        public Task<bool> WaitForChangeAsync(Region? r, ScreenView v, bool a, TimeSpan l, CancellationToken ct) => Task.FromResult(true);
+        public Task<ActionResult> RunAsync(AgentAction a, ScreenView v, CancellationToken ct) { Actions++; return Task.FromResult(new ActionResult(true, "")); }
+        public Task<bool> WaitForChangeAsync(Region? r, ScreenView v, bool a, bool reply, TimeSpan l, CancellationToken ct) => Task.FromResult(true);
+        public bool Changed;
+        public int Actions;
+        public bool ChangedSinceLook(Region r, ScreenView v) => Changed;
         public Task SettleAsync(CancellationToken ct) => Task.CompletedTask;
     }
 
@@ -176,15 +179,38 @@ public class TaskRunnerTests
     }
 
     [Test]
+    public async Task StepForAnOldPosition_IsNotDone()
+    {
+        // The second chess trial: the opponent moved while the model was thinking, and three moves were played on the old board.
+        var move = Turn("continue", Click) with { WaitForChange = true, WaitForReply = true, WaitRegion = new Region(0, 0, 50, 50) };
+        var desktop = new FakeDesktop { Changed = true };
+        var model = new FakeModel([move, move, move, Turn("finished")], true);
+        var result = await new TaskRunner(model, desktop, new NoLog(), new Limits(), _ => { }).RunAsync("maç", default);
+        Assert.That(result.Ending, Is.EqualTo(Ending.Finished));
+        Assert.That(desktop.Actions, Is.EqualTo(2), "the first and the renewed decision act, the outdated one does not");
+    }
+
+    [Test]
+    public async Task WaitForReply_DoesNotStopAtTheAgentsOwnMove()
+    {
+        var size = ScreenWatch.GridWidth * ScreenWatch.GridHeight;
+        byte[] Board(int cells) { var b = new byte[size]; Array.Fill(b, (byte)200, 0, cells); return b; }
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        byte[] Now() => clock.ElapsedMilliseconds < 1200 ? Board(40) : Board(400);
+        Assert.That(await ScreenWatch.WaitForReplyAsync(Now, TimeSpan.FromSeconds(20), TimeSpan.FromMilliseconds(300), default, Board(0), 30));
+        Assert.That(clock.ElapsedMilliseconds, Is.InRange(1400, 3500));
+    }
+
+    [Test]
     public void ToolCall_IsRead()
     {
         using var json = JsonDocument.Parse("""
-            {"choices":[{"message":{"tool_calls":[{"function":{"name":"act","arguments":"{\"observation\":\"o\",\"notes\":\"n\",\"actions\":[{\"op\":\"click\",\"id\":3}],\"status\":\"continue\",\"wait_for_change\":true}"}}]}}]}
+            {"choices":[{"message":{"tool_calls":[{"function":{"name":"act","arguments":"{\"observation\":\"o\",\"notes\":\"n\",\"actions\":[{\"op\":\"click\",\"id\":3}],\"status\":\"continue\",\"wait\":\"reply\"}"}}]}}]}
             """);
         using var arguments = JsonDocument.Parse(PlanReader.ToolArguments(json.RootElement)!);
         var plan = PlanReader.ReadPlan(arguments.RootElement);
         Assert.That(plan.Actions.Single().Id, Is.EqualTo(3));
-        Assert.That(plan.WaitForChange);
+        Assert.That(plan.WaitForChange && plan.WaitForReply);
         Assert.That(plan.MaxWaitSeconds, Is.EqualTo(15));
     }
 }

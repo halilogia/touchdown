@@ -49,7 +49,7 @@ internal static class SpeechModel
                     megabytes(total / 1048576.0);
                 }
                 if (!Convert.ToHexString(hash.GetHashAndReset()).Equals(sha256, StringComparison.OrdinalIgnoreCase))
-                    throw new InvalidDataException($"{name} beklenen dosya değil.");
+                    throw new InvalidDataException(T($"{name} beklenen dosya değil.", $"{name} is not the expected file."));
             }
             File.Move(partial, target, true);
         }

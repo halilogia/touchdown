@@ -41,26 +41,35 @@ public sealed class WindowsDesktop(IUserSurface user) : IDesktop
     public Task SettleAsync(CancellationToken ct) =>
         ScreenWatch.WaitAsync(() => Grey(Bounds), TimeSpan.FromMilliseconds(900), TimeSpan.FromMilliseconds(300), ct);
 
-    public Task<bool> WaitForChangeAsync(Region? region, ScreenView view, bool afterActions, TimeSpan limit, CancellationToken ct)
+    public Task<bool> WaitForChangeAsync(Region? region, ScreenView view, bool afterActions, bool forReply, TimeSpan limit, CancellationToken ct)
     {
-        var area = Bounds;
-        if (region is not null)
-        {
-            double back = (double)Bounds.Width / view.Width;
-            var asked = new Rectangle((int)(region.X * back), (int)(region.Y * back), (int)(region.Width * back), (int)(region.Height * back));
-            asked.Intersect(Bounds);
-            if (asked.Width >= 40 && asked.Height >= 40) area = asked;
-        }
-        byte[]? seen = null;
-        if (_seen is not null && _seen.Size == Bounds.Size)
-        {
-            var inPicture = area;
-            inPicture.Offset(-Bounds.X, -Bounds.Y);
-            seen = Grey(_seen, inPicture);
-        }
-        // After its own step the agent's change shows first and the answer to it a moment later, so rest longer there.
-        var rest = TimeSpan.FromMilliseconds(afterActions ? 1200 : 400);
-        return ScreenWatch.WaitAsync(() => Grey(area), limit, rest, ct, seen: seen);
+        var area = OnScreen(region, view);
+        var rest = TimeSpan.FromMilliseconds(400);
+        return afterActions && forReply
+            ? ScreenWatch.WaitForReplyAsync(() => Grey(area), limit, rest, ct, Seen(area))
+            : ScreenWatch.WaitAsync(() => Grey(area), limit, afterActions ? TimeSpan.FromMilliseconds(1000) : rest, ct, seen: Seen(area));
+    }
+
+    public bool ChangedSinceLook(Region region, ScreenView view)
+    {
+        var area = OnScreen(region, view);
+        return Seen(area) is { } seen && ScreenWatch.Differs(seen, Grey(area));
+    }
+
+    private static Rectangle OnScreen(Region? region, ScreenView view)
+    {
+        if (region is null) return Bounds;
+        double back = (double)Bounds.Width / view.Width;
+        var asked = new Rectangle((int)(region.X * back), (int)(region.Y * back), (int)(region.Width * back), (int)(region.Height * back));
+        asked.Intersect(Bounds);
+        return asked.Width >= 40 && asked.Height >= 40 ? asked : Bounds;
+    }
+
+    private byte[]? Seen(Rectangle area)
+    {
+        if (_seen is null || _seen.Size != Bounds.Size) return null;
+        area.Offset(-Bounds.X, -Bounds.Y);
+        return Grey(_seen, area);
     }
 
     public async Task<ActionResult> RunAsync(AgentAction action, ScreenView view, CancellationToken ct)
@@ -73,7 +82,7 @@ public sealed class WindowsDesktop(IUserSurface user) : IDesktop
         if (action.Op == "open_url")
         {
             if (!SafetyRules.IsAllowedAddress(action.Text)) return new(false, "only http and https addresses can be opened");
-            if (action.Risky && !await user.AskAsync($"Şu adres açılsın mı?\n{action.Text}", ct)) return Refused;
+            if (action.Risky && !await user.AskAsync(T("Şu adres açılsın mı?", "Open this address?") + $"\n{action.Text}", ct)) return Refused;
             Process.Start(new ProcessStartInfo(action.Text!) { UseShellExecute = true })?.Dispose();
             await Task.Delay(1200, ct);
             return new(true, "");
@@ -99,7 +108,7 @@ public sealed class WindowsDesktop(IUserSurface user) : IDesktop
         {
             if (focused?.Password == true) return new(false, "this is a password field; only the user types there");
             bool sends = text.Contains('\n') && SafetyRules.SendsOnEnter(focused?.Name);
-            if ((action.Risky || sends) && !await user.AskAsync($"Şu metin yazılsın mı?\n{text}", ct)) return Refused;
+            if ((action.Risky || sends) && !await user.AskAsync(T("Şu metin yazılsın mı?", "Type this text?") + $"\n{text}", ct)) return Refused;
             await InputSender.TypeAsync(text, ct);
             return new(true, "");
         }
@@ -108,7 +117,7 @@ public sealed class WindowsDesktop(IUserSurface user) : IDesktop
         if (InputSender.ParseKeys(text) is not { } keys) return new(false, $"unknown key {text}");
         bool enterSends = keys.Contains((ushort)0x0D) && SafetyRules.SendsOnEnter(focused?.Name);
         bool deletesFile = keys.Contains((ushort)0x2E) && Native.ProcessName(Native.GetForegroundWindow()).Equals("explorer", StringComparison.OrdinalIgnoreCase);
-        if ((action.Risky || enterSends || deletesFile) && !await user.AskAsync($"\"{text}\" tuşuna basılsın mı?\nAlan: {focused?.Name}", ct)) return Refused;
+        if ((action.Risky || enterSends || deletesFile) && !await user.AskAsync(T($"\"{text}\" tuşuna basılsın mı?\nAlan: {focused?.Name}", $"Press \"{text}\"?\nField: {focused?.Name}"), ct)) return Refused;
         InputSender.Press(keys);
         await Task.Delay(120, ct);
         return new(true, "");
@@ -134,7 +143,7 @@ public sealed class WindowsDesktop(IUserSurface user) : IDesktop
             using (user.StepAside())
                 name = await ElementReader.NameAtAsync(px, py, ct) is { Length: > 0 } found ? found : listed;
             bool risky = action.Risky || (action.Op != "right_click" && (SafetyRules.IsRiskyButton(name) || SafetyRules.IsRiskyButton(listed)));
-            if (risky && !await user.AskAsync($"Şuna tıklansın mı?\n{(string.IsNullOrEmpty(name) ? "(adı okunamayan düğme)" : name)}\nPencere: {view.Window}", ct)) return Refused;
+            if (risky && !await user.AskAsync(T("Şuna tıklansın mı?", "Click this?") + $"\n{(string.IsNullOrEmpty(name) ? T("(adı okunamayan düğme)", "(button without a readable name)") : name)}\n{T("Pencere", "Window")}: {view.Window}", ct)) return Refused;
         }
 
         user.PointAt(px, py);

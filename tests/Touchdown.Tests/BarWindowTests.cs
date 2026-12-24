@@ -22,6 +22,7 @@ public class BarWindowTests
     public void Open()
     {
         _bar = new BarWindow { ShowActivated = false };
+        SetLanguage(Texts.Turkish);
         _bar.Show();
         _handle = new WindowInteropHelper(_bar).Handle;
         Pump(200);
@@ -37,6 +38,12 @@ public class BarWindowTests
         timer.Tick += (_, _) => { timer.Stop(); frame.Continue = false; };
         timer.Start();
         Dispatcher.PushFrame(frame);
+    }
+
+    private void SetLanguage(string language)
+    {
+        Texts.Language = language;
+        _bar.ShowTexts();
     }
 
     private T Part<T>(string name) where T : FrameworkElement => (T)_bar.FindName(name);
@@ -75,6 +82,53 @@ public class BarWindowTests
         Assert.That(answer.IsCompletedSuccessfully);
         Assert.That(answer.Result, Is.EqualTo(expected));
         Assert.That(panel.Visibility, Is.EqualTo(Visibility.Collapsed));
+    }
+
+    /// <summary>Draws the bar for the project page. Runs only when TOUCHDOWN_PICTURES names a folder. Shows made-up text, never the real screen.</summary>
+    [Test]
+    public void Pictures()
+    {
+        var folder = Environment.GetEnvironmentVariable("TOUCHDOWN_PICTURES");
+        if (string.IsNullOrEmpty(folder)) Assert.Ignore("TOUCHDOWN_PICTURES is not set");
+        void Draw(string name)
+        {
+            Pump(300);
+            var source = System.Windows.Media.VisualTreeHelper.GetChild(_bar, 0) as FrameworkElement;
+            var picture = new System.Windows.Media.Imaging.RenderTargetBitmap((int)(source!.ActualWidth * 2), (int)(source.ActualHeight * 2), 192, 192, System.Windows.Media.PixelFormats.Pbgra32);
+            picture.Render(source);
+            var png = new System.Windows.Media.Imaging.PngBitmapEncoder { Frames = { System.Windows.Media.Imaging.BitmapFrame.Create(picture) } };
+            using var file = File.Create(Path.Combine(folder!, name + ".png"));
+            png.Save(file);
+        }
+        foreach (var language in new[] { Texts.English, Texts.Turkish })
+        {
+            SetLanguage(language);
+            Part<StackPanel>("StatusPanel").Visibility = Visibility.Collapsed;
+            Part<TextBox>("Goal").Text = Texts.T("Lichess'te bilgisayara karşı bir maç oyna", "Play a game against the computer on Lichess");
+            Draw("ready-" + language);
+            _bar.ShowWorking(true);
+            Part<TextBlock>("Facts").Text = "";
+            _ = _bar.AskAsync(Texts.T("Şuna tıklansın mı?\nGönder\nPencere: Posta", "Click this?\nSend\nWindow: Mail"), default);
+            Draw("approval-" + language);
+            Part<Button>("AllowButton").RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+            Pump(200);
+            _bar.ShowResult(new RunResult(Ending.Finished, Texts.T("Oyunu şah mat ile kazandık.", "Won the game by checkmate."), 24, 0.031, TimeSpan.FromSeconds(233)));
+            Draw("done-" + language);
+        }
+    }
+
+    [Test]
+    public void English_IsUsedEverywhere()
+    {
+        SetLanguage(Texts.English);
+        _bar.ShowResult(new RunResult(Ending.Finished, "I won the game.", 12, 0.05, TimeSpan.FromSeconds(83)));
+        Assert.That(Part<TextBlock>("StatusText").Text, Is.EqualTo("Done: I won the game."));
+        Assert.That(Part<TextBlock>("Facts").Text, Is.EqualTo("Step 12  ·  1:23  ·  $0.050"));
+        const string onlyTurkish = "çğışöüÇĞİŞÖÜ";
+        foreach (var name in new[] { "StartButton", "StopButton", "SaveButton", "AllowButton", "RefuseButton", "OwnShortcut", "SkydiveShortcut", "PicturesBox" })
+            Assert.That((string)Part<ContentControl>(name).Content, Is.Not.Empty.And.Not.Contains("Boşluk"));
+        foreach (var name in new[] { "Hint", "QuestionTitle", "BudgetLabel", "ShortcutLabel", "PrivacyText" })
+            Assert.That(Part<TextBlock>(name).Text.IndexOfAny(onlyTurkish.ToCharArray()), Is.EqualTo(-1), name);
     }
 
     [Test]

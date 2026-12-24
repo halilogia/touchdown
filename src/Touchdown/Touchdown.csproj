@@ -6,7 +6,7 @@
     <UseWindowsForms>true</UseWindowsForms>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
-    <Version>0.3.0</Version>
+    <Version>0.4.0</Version>
     <ApplicationIcon>..\..\assets\touchdown.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <NoWarn>$(NoWarn);WFO0003</NoWarn>
@@ -23,6 +23,7 @@
     <InternalsVisibleTo Include="Touchdown.Tests" />
     <Using Include="System.IO" />
     <Using Include="System.Net.Http" />
+    <Using Include="Touchdown.Texts" Static="true" />
     <Using Remove="System.Windows" />
     <Using Remove="System.Windows.Forms" />
     <Using Remove="System.Drawing" />

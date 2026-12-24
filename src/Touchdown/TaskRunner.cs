@@ -27,7 +27,8 @@ public sealed class TaskRunner(IModel model, IDesktop desktop, IRunLog log, Limi
         var effort = new EffortPolicy();
         double cost = 0;
         int turn = 0, rejected = 0, idle = 0;
-        bool gaveUpBefore = false;
+        bool gaveUpBefore = false, askedAgain = false;
+        Region? watched = null;
 
         RunResult End(Ending ending, string message)
         {
@@ -42,9 +43,9 @@ public sealed class TaskRunner(IModel model, IDesktop desktop, IRunLog log, Limi
             while (true)
             {
                 ct.ThrowIfCancellationRequested();
-                if (turn >= limits.Turns) return End(Ending.LimitReached, $"{limits.Turns} adım sınırına gelindi.");
-                if (cost >= limits.Dollars) return End(Ending.LimitReached, $"{limits.Dollars:0.00} dolar sınırına gelindi.");
-                if (clock.Elapsed.TotalMinutes >= limits.Minutes) return End(Ending.LimitReached, $"{limits.Minutes} dakika sınırına gelindi.");
+                if (turn >= limits.Turns) return End(Ending.LimitReached, T($"{limits.Turns} adım sınırına gelindi.", $"Reached the limit of {limits.Turns} steps."));
+                if (cost >= limits.Dollars) return End(Ending.LimitReached, T($"{limits.Dollars:0.00} dolar sınırına gelindi.", $"Reached the limit of ${limits.Dollars:0.00}."));
+                if (clock.Elapsed.TotalMinutes >= limits.Minutes) return End(Ending.LimitReached, T($"{limits.Minutes} dakika sınırına gelindi.", $"Reached the limit of {limits.Minutes} minutes."));
 
                 turn++;
                 report(new Progress(Phase.Thinking, turn, cost));
@@ -56,6 +57,16 @@ public sealed class TaskRunner(IModel model, IDesktop desktop, IRunLog log, Limi
                 cost += reply.Cost;
                 report(new Progress(Phase.Acting, turn, cost, plan.Observation));
                 log.Write("turn", new { turn, effort = used, reply.Seconds, reply.OutputTokens, reply.Cost, reply.Provider, reply.Problems, view.Window, elements = view.Elements.Count, plan });
+
+                // The other side may have acted while the model was thinking; a step for the old position would be wrong.
+                if (watched is not null && !askedAgain && plan.Actions.Count > 0 && desktop.ChangedSinceLook(watched, view))
+                {
+                    askedAgain = true;
+                    log.Write("outdated", new { turn });
+                    continue;
+                }
+                askedAgain = false;
+                watched = plan.WaitForReply ? plan.WaitRegion ?? watched : null;
 
                 var results = new List<string>();
                 bool acted = false, failed = false;
@@ -73,7 +84,7 @@ public sealed class TaskRunner(IModel model, IDesktop desktop, IRunLog log, Limi
                 {
                     report(new Progress(Phase.Waiting, turn, cost));
                     var limit = TimeSpan.FromSeconds(Math.Clamp(plan.MaxWaitSeconds, 2, 120));
-                    changed = await desktop.WaitForChangeAsync(plan.WaitRegion, view, acted, limit, ct);
+                    changed = await desktop.WaitForChangeAsync(plan.WaitRegion, view, acted, plan.WaitForReply, limit, ct);
                     results.Add(changed ? "waited: the screen changed" : $"waited {limit.TotalSeconds:0} s: nothing changed");
                 }
                 else if (acted)
@@ -97,9 +108,9 @@ public sealed class TaskRunner(IModel model, IDesktop desktop, IRunLog log, Limi
                     log.Write("check", new { turn, check.Value.Complete, check.Value.Missing, check.Cost });
                     if (check.Value.Complete)
                         return End(Ending.Finished, plan.Message);
-                    report(new Progress(Phase.Thinking, turn, cost, $"Henüz bitmemiş: {check.Value.Missing}"));
+                    report(new Progress(Phase.Thinking, turn, cost, T("Henüz bitmemiş: ", "Not finished yet: ") + check.Value.Missing));
                     if (++rejected >= MaxRejectedClaims)
-                        return End(Ending.Unconfirmed, $"Bittiği doğrulanamadı: {check.Value.Missing}");
+                        return End(Ending.Unconfirmed, T("Bittiği doğrulanamadı: ", "Could not confirm it is finished: ") + check.Value.Missing);
                     history.Hint($"You said the task is finished, but a check found it is not: {check.Value.Missing} Keep working.");
                 }
                 else if (plan.Status == "blocked")
@@ -114,7 +125,7 @@ public sealed class TaskRunner(IModel model, IDesktop desktop, IRunLog log, Limi
                 {
                     if (acted) { gaveUpBefore = false; rejected = 0; }
                     if (idle >= MaxIdleTurns)
-                        return End(Ending.Unconfirmed, $"{MaxIdleTurns} adım boyunca hiçbir şey ilerlemedi.");
+                        return End(Ending.Unconfirmed, T($"{MaxIdleTurns} adım boyunca hiçbir şey ilerlemedi.", $"Nothing moved forward for {MaxIdleTurns} steps."));
                     if (idle > 0 && !plan.WaitForChange)
                         history.Hint("Your last turn did nothing. Take a real step now, or wait for a change if something else must happen first.");
                 }
@@ -122,7 +133,7 @@ public sealed class TaskRunner(IModel model, IDesktop desktop, IRunLog log, Limi
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
-            return End(Ending.Stopped, "Durduruldu.");
+            return End(Ending.Stopped, T("Durduruldu.", "Stopped."));
         }
         catch (ModelException error)
         {

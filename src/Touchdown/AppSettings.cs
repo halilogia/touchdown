@@ -3,7 +3,7 @@ using System.Text.Json;
 namespace Touchdown;
 
 /// <summary>Choices kept between starts. The key is not here; see <see cref="KeyStore"/>.</summary>
-public sealed record AppSettings(string Model = "anthropic/claude-haiku-5.5", double Budget = 0.50, bool KeepPictures = false, string Shortcut = AppSettings.OwnShortcut)
+public sealed record AppSettings(string Model = "anthropic/claude-haiku-5.5", double Budget = 0.50, bool KeepPictures = false, string Shortcut = AppSettings.OwnShortcut, string? Language = null)
 {
     public const string OwnShortcut = "Ctrl+Alt+Space", SkydiveShortcut = "Ctrl+Shift+Space";
 

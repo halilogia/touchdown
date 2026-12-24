@@ -22,7 +22,7 @@ internal static class Program
         app.DispatcherUnhandledException += (_, e) =>
         {
             new FileRunLog(false).Write("crash", new { error = e.Exception.ToString() });
-            System.Windows.MessageBox.Show($"Beklenmeyen hata: {e.Exception.Message}", "Touchdown");
+            System.Windows.MessageBox.Show(T("Beklenmeyen hata: ", "Unexpected error: ") + e.Exception.Message, "Touchdown");
         };
         var bar = new BarWindow();
         var waiting = ThreadPool.RegisterWaitForSingleObject(show, (_, _) => bar.Dispatcher.BeginInvoke(bar.Open), null, -1, false);

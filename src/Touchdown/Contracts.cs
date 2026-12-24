@@ -10,7 +10,7 @@ public sealed record Region(double X, double Y, double Width, double Height);
 public sealed record Plan(
     string Observation, string Notes, IReadOnlyList<AgentAction> Actions,
     bool WaitForChange, int MaxWaitSeconds, Region? WaitRegion,
-    string Status, string Message, bool NextIsHard);
+    string Status, string Message, bool NextIsHard, bool WaitForReply = false);
 
 public sealed record Verdict(bool Complete, string Missing);
 
@@ -37,8 +37,13 @@ public interface IDesktop
 {
     Task<ScreenView> LookAsync(CancellationToken ct);
     Task<ActionResult> RunAsync(AgentAction action, ScreenView view, CancellationToken ct);
-    /// <summary>Watches the screen without asking the model. Returns true when it differs from the last look and came to rest.</summary>
-    Task<bool> WaitForChangeAsync(Region? region, ScreenView view, bool afterActions, TimeSpan limit, CancellationToken ct);
+    /// <summary>
+    /// Watches the screen without asking the model. Returns true when it differs from the last look and came to rest.
+    /// With <paramref name="forReply"/> the agent's own change is not enough: the answer to it is waited for a while too.
+    /// </summary>
+    Task<bool> WaitForChangeAsync(Region? region, ScreenView view, bool afterActions, bool forReply, TimeSpan limit, CancellationToken ct);
+    /// <summary>True when the region no longer looks as it did in the last look.</summary>
+    bool ChangedSinceLook(Region region, ScreenView view);
     Task SettleAsync(CancellationToken ct);
 }
 

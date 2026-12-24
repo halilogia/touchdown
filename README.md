@@ -1,51 +1,90 @@
-<img src="assets/logo.png" width="96" alt="Touchdown logosu">
+<p align="center"><img src="assets/logo.png" width="112" alt="Touchdown logo"></p>
+<h1 align="center">Touchdown</h1>
+<p align="center"><b>Give your Windows PC a task and it keeps working until the task is proven finished.</b></p>
+<p align="center">
+  <a href="https://github.com/halilogia/touchdown/actions/workflows/build.yml"><img src="https://github.com/halilogia/touchdown/actions/workflows/build.yml/badge.svg" alt="Build"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-blue" alt="License: GPL-3.0"></a>
+  <img src="https://img.shields.io/badge/Windows-10%20%7C%2011-0078D4" alt="Windows 10 and 11">
+  <img src="https://img.shields.io/badge/.NET-9-512BD4" alt=".NET 9">
+</p>
+<p align="center">English · <a href="README.tr.md">Türkçe</a></p>
 
-# Touchdown (deneme sürümü)
+<p align="center"><img src="screenshots/v0.4.0/bar-en.png" width="620" alt="The Touchdown bar: ready for a task, asking for approval, and showing a result"></p>
 
-Yazılan işi bilgisayarda **sonuna kadar** götürmeyi deneyen küçük Windows programı. Kısa komutlar için değil, uzun işler içindir.
+Touchdown is a small bar at the top of your screen. Type or say a task; it looks at the screen, clicks and types, and shows every step with its time and cost. It uses inexpensive cloud models through your own [OpenRouter](https://openrouter.ai) key.
 
-## Kullanım
+> **Early version.** It works on real tasks but has been tried on only a few. Watch it while it works.
 
-`src/Touchdown/bin/Release/net9.0-windows10.0.19041.0/Touchdown.exe` dosyasını aç. Ekranın üst ortasında bir çubuk çıkar.
+## Why another desktop agent?
 
-- Dişliden OpenRouter anahtarını gir. Anahtar Windows hesabın için şifrelenip saklanır.
-- **Konuşarak:** Ctrl+Alt+Boşluk'a bas ve işi söyle. Yaklaşık 2 saniye susunca başlar; kısayola yeniden basarsan beklemeden başlar. Esc vazgeçer, yazıya tıklamak düzeltmeye açar.
-- **Yazarak:** İşi yaz, Enter'a bas. Çubukta ne yaptığı, adım sayısı, süre ve maliyet görünür. Tıkladığı yerde sarı bir halka belirir.
-- **Durdurma:** Durdur düğmesi veya iki kez Esc.
-- Çalışırken aynı kısayol çubuğu gösterir veya küçültür. Çubuk boş yerinden tutulup taşınabilir.
-- Ayarlar: kısayol (Skydive ile aynı Ctrl+Shift+Boşluk da seçilebilir), model, iş başına dolar sınırı, ekran görüntülerini saklama.
+Agents tend to stop halfway through long tasks and call them done. Touchdown is built around that problem:
 
-Çubuk ekran görüntülerine girmez ve ajanın tıklamaları altına geçer; ajan kendi onay düğmesine basamaz.
+- **A claim is not proof.** When the model says it is finished, a separate check looks at a fresh screen. No proof, no end.
+- **Waiting is free.** While a page loads or an opponent thinks, the program watches the screen itself without asking the model.
+- **No steps for an old screen.** If the other side acted while the model was thinking, the outdated step is dropped and decided again.
+- **A fixed limit.** Every task stops at your dollar limit, 300 steps or 60 minutes. The dollar limit is checked before each step, so it can be exceeded slightly.
 
-Derleme: `dotnet build -c Release`. Test: `dotnet test`.
+In one real run it took over a chess game against Stockfish level 1 on Lichess and won it by checkmate: 24 steps, 3 min 53 s, $0.031 with Claude Haiku 5.5. The play itself was weak; that run is where the outdated-step problem was found.
 
-## Nasıl çalışır?
+## Getting started
 
-1. Ekranın görüntüsü, görünen düğmeler ve önceki adımların notu modele gider.
-2. Model adımları gönderir, program uygular.
-3. Rakibin hamlesi gibi bir şey beklenecekse program ekranı kendisi izler, model çağrılmaz. Karşılaştırma modelin son gördüğü ekranla yapılır; model düşünürken gelen hamle kaçmaz. Sürekli hareket eden sayfada en çok 3 saniye durulma beklenir.
-4. Model "bitti" derse ayrı bir kontrol yeni ekrana bakar. Kanıt yoksa iş sürer.
-5. Model pes ederse bir kez kendi karar vermesi istenir. Ancak ikinci kez aynı şeyi söylerse durur.
+You need Windows 10 (2004 or later) or 11, the [.NET 9 SDK](https://dotnet.microsoft.com/download/dotnet/9.0) and an OpenRouter key.
 
-Kolay adımda düşük, zor veya takılan adımda orta düşünme ayarı kullanılır. Sınırlar: 300 adım, 60 dakika, 0,50 dolar. Dolar sınırı her adımın başında bakıldığı için az miktarda aşılabilir.
+```powershell
+git clone https://github.com/halilogia/touchdown.git
+cd touchdown
+dotnet run --project src/Touchdown -c Release
+```
 
-## Konuşma
+Open settings (gear), paste your key, choose the language, and give it a task.
 
-Türkçe konuşma bu bilgisayarda yazıya çevrilir; ses saklanmaz ve internete gitmez. Yalnız çıkan yazı iş olarak modele gider. Model ilk kullanımda yayıncısından bir kez iner (68 MB). Kullanıcının 15 kaydında 10 cümle birebir doğru çıktı; ufak yanlış duymaları işi okuyan model düzeltmeye çalışır.
+| | |
+|---|---|
+| **Ctrl+Alt+Space** | Open the bar and start listening. Press again to start at once. |
+| **Enter** | Start the typed task |
+| **Esc** | Cancel listening |
+| **Esc twice** | Stop a running task |
 
-Türkçe konuşma tanıma: **Powered by mihu** ([turkish-stt-66m-v2](https://huggingface.co/mihuai/turkish-stt-66m-v2), mihu Community License). Model dosyaları depoya konmaz.
+The shortcut can be changed to Ctrl+Shift+Space in settings.
 
-## Güvenlik
+## Speech
 
-- Silme, gönderme, paylaşma, satın alma ve ödeme düğmelerinde onay sorar. Adı okunamayan bir düğme, model riskli demezse yakalanmaz.
-- Terminale, kendi çubuğuna ve parola alanına yazmaz, Win+R kullanmaz, yalnız http/https adresi açar.
-- Çalışırken ana ekranın görüntüsü OpenRouter üzerinden modele gider. Özel pencereleri kapat.
-- Kayıtlar yalnız bu bilgisayarda: `%LOCALAPPDATA%\Touchdown\logs`. Yazılan iş ve modelin ekranda gördükleri burada durur.
+Speech input understands **Turkish only** for now. It runs on your PC: sound is not saved and not sent anywhere, only the resulting text goes to the model as your task. The speech model (68 MB) is downloaded from its publisher the first time you use it.
 
-## Sınırlar
+Turkish speech recognition: **Powered by mihu** ([turkish-stt-66m-v2](https://huggingface.co/mihuai/turkish-stt-66m-v2), mihu Community License). The model is not part of this repository.
 
-Yalnız ana ekran. Sesli onay, iş sürerken sesle yönlendirme, sesli cevap ve yönetici olarak açılmış pencereler desteklenmez. Çalışırken fareyi kullanırsan tıklamalar karışabilir.
+## Privacy and safety
 
-## Devam kararı
+- While a task runs, **pictures of your main screen go to the model through OpenRouter**. Close private windows first.
+- It asks before clicking buttons that send, delete, publish, buy or pay. This is a safety net, not a guarantee: a button without a readable name is caught only if the model marks it as risky.
+- It does not type into terminals or password fields, and it cannot press its own approval button.
+- Your key is encrypted for your Windows account. Logs stay in `%LOCALAPPDATA%\Touchdown\logs` and contain your tasks and what the model saw.
 
-Bir satranç maçı ve bir "üç sitede fiyat karşılaştır" işi ikişer kez denenir. Dört denemenin en az üçü sonuna kadar gitmezse proje büyütülmez.
+## How it works
+
+```mermaid
+flowchart LR
+    A[Look at the screen] --> B[Model decides the next steps]
+    B --> C{Screen changed meanwhile?}
+    C -- yes --> A
+    C -- no --> D[Click and type]
+    D --> E[Watch the screen, free of charge]
+    E --> A
+    B -- says finished --> F[Separate check]
+    F -- no proof --> A
+    F -- proven --> G[Done]
+```
+
+The code is small on purpose. `TaskRunner` holds the flow, `SafetyRules` the approvals, `ScreenWatch` the waiting, `OpenRouterModel` the prompts, `Speech/` the microphone and `UI/` the bar.
+
+```powershell
+dotnet test
+```
+
+## Limits
+
+Main screen only. No spoken approval or spoken replies yet. Windows that run as administrator cannot be controlled. Moving the mouse during a task can disturb a click.
+
+## License
+
+[GPL-3.0](LICENSE). Uses [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) (Apache-2.0) and [NAudio](https://github.com/naudio/NAudio) (MIT).

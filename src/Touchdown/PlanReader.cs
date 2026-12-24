@@ -42,15 +42,15 @@ public static class PlanReader
             ? new Region(Number(r, "x"), Number(r, "y"), Number(r, "width"), Number(r, "height"))
             : null;
         int wait = (int)Number(e, "max_wait_seconds");
-        return new Plan(Text(e, "observation"), Text(e, "notes"), actions, Flag(e, "wait_for_change"),
-            wait > 0 ? wait : 15, region is { Width: > 0, Height: > 0 } ? region : null, status, Text(e, "message"), Flag(e, "next_is_hard"));
+        return new Plan(Text(e, "observation"), Text(e, "notes"), actions, Text(e, "wait") is "screen" or "reply",
+            wait > 0 ? wait : 15, region is { Width: > 0, Height: > 0 } ? region : null, status, Text(e, "message"), Flag(e, "next_is_hard"), Text(e, "wait") == "reply");
     }
 
     public static Verdict ReadVerdict(JsonElement e)
     {
         if (!e.TryGetProperty("complete", out _)) throw new FormatException("complete");
         var missing = Text(e, "missing");
-        return new Verdict(Flag(e, "complete"), missing.Length > 0 ? missing : "Eksik kalan kısım belirtilmedi.");
+        return new Verdict(Flag(e, "complete"), missing.Length > 0 ? missing : T("Eksik kalan kısım belirtilmedi.", "What is missing was not stated."));
     }
 
     private static string Text(JsonElement e, string name) =>

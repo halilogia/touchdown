@@ -54,16 +54,16 @@
             <DockPanel>
                 <Path x:Name="Dot" Width="16" Height="25" Margin="2,0,11,0" Fill="{StaticResource Quiet}" VerticalAlignment="Center" Stretch="Uniform" RenderTransformOrigin="0.5,0.5"
                       Data="M32,46 L49.2,18.4 L39.1,20.4 L40.8,8.2 L35.1,7.3 L33.4,19.2 L24.7,14.2 Z"/>
-                <Button x:Name="CloseButton" DockPanel.Dock="Right" Style="{StaticResource Icon}" Content="&#xE8BB;" ToolTip="Kapat" AutomationProperties.Name="Kapat" Click="OnClose"/>
-                <Button DockPanel.Dock="Right" Style="{StaticResource Icon}" Content="&#xE921;" ToolTip="Küçült" AutomationProperties.Name="Küçült" Click="OnMinimize"/>
-                <Button x:Name="SettingsButton" DockPanel.Dock="Right" Style="{StaticResource Icon}" Content="&#xE713;" ToolTip="Ayarlar" AutomationProperties.Name="Ayarlar" Click="OnSettings"/>
-                <Button x:Name="StopButton" DockPanel.Dock="Right" Content="Durdur" Background="#B3402E" Margin="8,0,4,0" ToolTip="Esc'ye iki kez basmak da durdurur" Click="OnStop" Visibility="Collapsed"/>
-                <Button x:Name="StartButton" DockPanel.Dock="Right" Content="Başlat" Background="{StaticResource Amber}" Foreground="#1B1710" FontWeight="SemiBold" Margin="8,0,4,0" Click="OnStart"/>
-                <Button x:Name="MicButton" DockPanel.Dock="Right" Style="{StaticResource Icon}" Content="&#xE720;" FontSize="16" ToolTip="Konuş" AutomationProperties.Name="Konuş" Click="OnMic"/>
+                <Button x:Name="CloseButton" DockPanel.Dock="Right" Style="{StaticResource Icon}" Content="&#xE8BB;" Click="OnClose"/>
+                <Button x:Name="MinimizeButton" DockPanel.Dock="Right" Style="{StaticResource Icon}" Content="&#xE921;" Click="OnMinimize"/>
+                <Button x:Name="SettingsButton" DockPanel.Dock="Right" Style="{StaticResource Icon}" Content="&#xE713;" Click="OnSettings"/>
+                <Button x:Name="StopButton" DockPanel.Dock="Right" Background="#B3402E" Margin="8,0,4,0" Click="OnStop" Visibility="Collapsed"/>
+                <Button x:Name="StartButton" DockPanel.Dock="Right" Background="{StaticResource Amber}" Foreground="#1B1710" FontWeight="SemiBold" Margin="8,0,4,0" Click="OnStart"/>
+                <Button x:Name="MicButton" DockPanel.Dock="Right" Style="{StaticResource Icon}" Content="&#xE720;" FontSize="16" Click="OnMic"/>
                 <Grid>
                     <TextBox x:Name="Goal" Background="Transparent" BorderThickness="0" Foreground="#F3F1EC" CaretBrush="{StaticResource Amber}" FontSize="16"
-                             VerticalAlignment="Center" AutomationProperties.Name="Yapılacak iş" PreviewKeyDown="OnGoalKey" PreviewMouseLeftButtonDown="OnGoalClick" TextChanged="OnGoalChanged"/>
-                    <TextBlock x:Name="Hint" Text="Ne yapayım?" Foreground="{StaticResource Quiet}" FontSize="16" IsHitTestVisible="False" VerticalAlignment="Center" Margin="3,0,0,0"/>
+                             VerticalAlignment="Center" PreviewKeyDown="OnGoalKey" PreviewMouseLeftButtonDown="OnGoalClick" TextChanged="OnGoalChanged"/>
+                    <TextBlock x:Name="Hint" Foreground="{StaticResource Quiet}" FontSize="16" IsHitTestVisible="False" VerticalAlignment="Center" Margin="3,0,0,0"/>
                     <TextBlock x:Name="PhaseText" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center" Margin="3,0,0,0" TextTrimming="CharacterEllipsis" Visibility="Collapsed"/>
                 </Grid>
             </DockPanel>
@@ -76,19 +76,24 @@
             </StackPanel>
 
             <StackPanel x:Name="QuestionPanel" Margin="26,10,8,6" Visibility="Collapsed">
-                <TextBlock Text="Onayın gerekiyor" FontWeight="SemiBold" Foreground="{StaticResource Amber}"/>
+                <TextBlock x:Name="QuestionTitle" FontWeight="SemiBold" Foreground="{StaticResource Amber}"/>
                 <ScrollViewer MaxHeight="180" VerticalScrollBarVisibility="Auto" Margin="0,4,0,10">
                     <TextBlock x:Name="QuestionText" TextWrapping="Wrap"/>
                 </ScrollViewer>
                 <StackPanel Orientation="Horizontal">
-                    <Button Content="Yapma" Click="OnRefuse"/>
-                    <Button Content="İzin ver" Margin="8,0,0,0" Background="{StaticResource Amber}" Foreground="#1B1710" FontWeight="SemiBold" Click="OnAllow"/>
+                    <Button x:Name="RefuseButton" Click="OnRefuse"/>
+                    <Button x:Name="AllowButton" Margin="8,0,0,0" Background="{StaticResource Amber}" Foreground="#1B1710" FontWeight="SemiBold" Click="OnAllow"/>
                 </StackPanel>
             </StackPanel>
 
             <StackPanel x:Name="SettingsPanel" Margin="26,12,8,6" Visibility="Collapsed">
-                <TextBlock x:Name="KeyLabel" Text="OpenRouter anahtarı"/>
-                <PasswordBox x:Name="KeyBox" Style="{StaticResource Input}" CaretBrush="{StaticResource Amber}" AutomationProperties.Name="OpenRouter anahtarı"/>
+                <TextBlock x:Name="LanguageLabel"/>
+                <StackPanel Orientation="Horizontal" Margin="0,4,0,12">
+                    <RadioButton x:Name="TurkishChoice" Content="Türkçe" Foreground="#F3F1EC"/>
+                    <RadioButton x:Name="EnglishChoice" Content="English" Foreground="#F3F1EC" Margin="16,0,0,0"/>
+                </StackPanel>
+                <TextBlock x:Name="KeyLabel"/>
+                <PasswordBox x:Name="KeyBox" Style="{StaticResource Input}" CaretBrush="{StaticResource Amber}"/>
                 <TextBlock Text="Model"/>
                 <TextBox x:Name="ModelBox" Style="{StaticResource Input}" CaretBrush="{StaticResource Amber}" AutomationProperties.Name="Model" Margin="0,4,0,6"/>
                 <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
@@ -96,17 +101,17 @@
                     <Button Content="DeepSeek" Tag="deepseek/deepseek-v4.1-flash-1214" Click="OnPickModel" Padding="10,4" Margin="6,0,0,0"/>
                     <Button Content="Muse" Tag="meta/muse-ember-1.1" Click="OnPickModel" Padding="10,4" Margin="6,0,0,0"/>
                 </StackPanel>
-                <TextBlock Text="İş başına en fazla (dolar)"/>
-                <TextBox x:Name="BudgetBox" Style="{StaticResource Input}" CaretBrush="{StaticResource Amber}" Width="90" HorizontalAlignment="Left" AutomationProperties.Name="İş başına en fazla dolar"/>
-                <TextBlock Text="Kısayol (çubuğu açar ve dinlemeye başlar)"/>
+                <TextBlock x:Name="BudgetLabel"/>
+                <TextBox x:Name="BudgetBox" Style="{StaticResource Input}" CaretBrush="{StaticResource Amber}" Width="90" HorizontalAlignment="Left"/>
+                <TextBlock x:Name="ShortcutLabel"/>
                 <StackPanel Orientation="Horizontal" Margin="0,4,0,12">
-                    <RadioButton x:Name="OwnShortcut" Content="Ctrl+Alt+Boşluk" Foreground="#F3F1EC"/>
-                    <RadioButton x:Name="SkydiveShortcut" Content="Ctrl+Shift+Boşluk (Skydive ile aynı)" Foreground="#F3F1EC" Margin="16,0,0,0"/>
+                    <RadioButton x:Name="OwnShortcut" Foreground="#F3F1EC"/>
+                    <RadioButton x:Name="SkydiveShortcut" Foreground="#F3F1EC" Margin="16,0,0,0"/>
                 </StackPanel>
-                <CheckBox x:Name="PicturesBox" Foreground="#F3F1EC" Content="Her adımın ekran görüntüsünü bu bilgisayarda sakla" Margin="0,0,0,12"/>
+                <CheckBox x:Name="PicturesBox" Foreground="#F3F1EC" Margin="0,0,0,12"/>
                 <TextBlock x:Name="SettingsError" Foreground="#FF9B87" TextWrapping="Wrap" Margin="0,0,0,8" Visibility="Collapsed"/>
-                <Button Content="Kaydet" HorizontalAlignment="Left" Background="{StaticResource Amber}" Foreground="#1B1710" FontWeight="SemiBold" Click="OnSaveSettings"/>
-                <TextBlock Text="Çalışırken ana ekranının görüntüsü OpenRouter üzerinden modele gider. Sesin bu bilgisayarda yazıya çevrilir ve saklanmaz. Türkçe konuşma tanıma: Powered by mihu" Foreground="{StaticResource Quiet}" FontSize="12" TextWrapping="Wrap" Margin="0,12,0,0"/>
+                <Button x:Name="SaveButton" HorizontalAlignment="Left" Background="{StaticResource Amber}" Foreground="#1B1710" FontWeight="SemiBold" Click="OnSaveSettings"/>
+                <TextBlock x:Name="PrivacyText" Foreground="{StaticResource Quiet}" FontSize="12" TextWrapping="Wrap" Margin="0,12,0,0"/>
             </StackPanel>
         </StackPanel>
     </Border>

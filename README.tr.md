@@ -1,0 +1,61 @@
+<p align="center"><img src="assets/logo.png" width="112" alt="Touchdown logosu"></p>
+<h1 align="center">Touchdown</h1>
+<p align="center"><b>Windows bilgisayarına bir iş ver, bittiği kanıtlanana kadar çalışsın.</b></p>
+<p align="center"><a href="README.md">English</a> · Türkçe</p>
+
+<p align="center"><img src="screenshots/v0.4.0/bar-tr.png" width="620" alt="Touchdown çubuğu: iş bekliyor, onay soruyor ve sonucu gösteriyor"></p>
+
+Touchdown ekranın üstünde duran küçük bir çubuktur. İşi yazarsın veya söylersin; ekrana bakar, tıklar, yazar ve her adımı süresi ve maliyetiyle gösterir. Kendi [OpenRouter](https://openrouter.ai) anahtarınla ucuz bulut modellerini kullanır.
+
+> **Erken sürüm.** Gerçek işlerde çalışıyor ama az sayıda denendi. Çalışırken başında dur.
+
+## Neden?
+
+Bilgisayar kullanan ajanlar uzun işi yarıda bırakıp "bitti" diyebiliyor. Touchdown bu sorun için yapıldı:
+
+- **"Bitti" demek yetmez.** Ayrı bir kontrol yeni ekrana bakar. Kanıt yoksa iş sürer.
+- **Beklemek ücretsiz.** Sayfa açılırken veya rakip düşünürken ekranı program izler, model çağrılmaz.
+- **Eski ekrana göre adım atılmaz.** Model düşünürken karşı taraf bir şey yaptıysa eskiyen adım atılır, yeniden karar verilir.
+- **Kesin sınır.** Her iş senin dolar sınırında, 300 adımda veya 60 dakikada durur. Dolar sınırına her adımın başında bakıldığı için az miktarda aşılabilir.
+
+## Kullanım
+
+Windows 10 (2004 ve sonrası) veya 11, [.NET 9 SDK](https://dotnet.microsoft.com/download/dotnet/9.0) ve bir OpenRouter anahtarı gerekir.
+
+```powershell
+git clone https://github.com/halilogia/touchdown.git
+cd touchdown
+dotnet run --project src/Touchdown -c Release
+```
+
+Dişliden anahtarını yapıştır, dili seç ve bir iş ver.
+
+| | |
+|---|---|
+| **Ctrl+Alt+Boşluk** | Çubuğu açar ve dinler. Yeniden basınca hemen başlar. |
+| **Enter** | Yazılan işi başlatır |
+| **Esc** | Dinlemekten vazgeçer |
+| **İki kez Esc** | Çalışan işi durdurur |
+
+Kısayol ayarlardan Ctrl+Shift+Boşluk yapılabilir.
+
+## Konuşma
+
+Şimdilik yalnız **Türkçe** anlar. Ses bu bilgisayarda yazıya çevrilir, saklanmaz ve gönderilmez; modele yalnız çıkan yazı gider. Konuşma modeli (68 MB) ilk kullanımda yayıncısından iner.
+
+Türkçe konuşma tanıma: **Powered by mihu** ([turkish-stt-66m-v2](https://huggingface.co/mihuai/turkish-stt-66m-v2), mihu Community License). Model bu depoda bulunmaz.
+
+## Gizlilik ve güvenlik
+
+- İş sürerken **ana ekranının görüntüsü OpenRouter üzerinden modele gider**. Özel pencereleri önce kapat.
+- Gönderme, silme, yayınlama, satın alma ve ödeme düğmelerinden önce sorar. Bu bir garanti değildir: adı okunamayan düğme yalnız model riskli derse yakalanır.
+- Terminale ve parola alanına yazmaz, kendi onay düğmesine basamaz.
+- Anahtarın Windows hesabın için şifrelenir. Kayıtlar `%LOCALAPPDATA%\Touchdown\logs` içinde kalır; verdiğin işleri ve modelin gördüklerini içerir.
+
+## Sınırlar
+
+Yalnız ana ekran. Sesli onay ve sesli cevap yok. Yönetici olarak açılmış pencereler kullanılamaz. İş sürerken fareyi oynatmak tıklamayı bozabilir.
+
+## Lisans
+
+[GPL-3.0](LICENSE). [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) (Apache-2.0) ve [NAudio](https://github.com/naudio/NAudio) (MIT) kullanır.

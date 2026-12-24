@@ -25,11 +25,12 @@ public sealed class OpenRouterModel(HttpClient http, string apiKey, string model
         - Old screenshots are not kept. `notes` is your memory: lasting facts you will need later (results found, which side you play, where the board squares are, what is left). Your notes stay until you send new ones, so leave `notes` out unless a lasting fact changed. New notes replace all old ones. Do not record what the screen shows anyway, such as the moves of a game.
         - If a step did not have the expected effect, try another way instead of repeating it.
         - To open a program: key win, type its name, key enter. To open a site: open_url (it opens the browser itself, do not start one first), only with an address you are sure of; otherwise search.
-        - When something else has to happen first (page loading, an opponent's move), set wait_for_change with a region around the part that will change. The program then watches the screen for free. Set it in the same turn as your own move, not in a turn of its own. If it is already changed, do not wait.
+        - Set `wait` in the same turn as your own step, the program then watches the screen for free: `screen` when your step opens or loads something, `reply` when somebody else has to act after you (an opponent's move, an answer in a chat). For `reply` always give wait_region around the part that will change, such as the whole board.
+        - In a game, first check whose turn it is and what the last move was. If it is not your turn, send no actions and set wait to `reply`. Before you move a piece, check that it is still there, what your move attacks and whether the piece can be taken on its new square.
 
         Finishing:
         - status is `continue` until every part of the task is done. One step or one move is not the task. A game is finished only at its result screen.
-        - `finished` needs proof visible on the screen or in your notes. `message` then tells the user the result in Turkish.
+        - `finished` needs proof visible on the screen or in your notes. `message` then tells the user the result in LANGUAGE.
         - You make the decisions. A hard or uncertain position is no reason to stop. `blocked` is only for things only the user can do: sign-in, password, captcha, payment.
         - Set next_is_hard when the next turn needs real thinking, such as choosing a move or comparing results.
 
@@ -44,7 +45,7 @@ public sealed class OpenRouterModel(HttpClient http, string apiKey, string model
 
     private static readonly JsonNode ActTool = JsonNode.Parse("""
         {"type":"function","function":{"name":"act","description":"The next steps on the PC.","parameters":{"type":"object","properties":{
-          "observation":{"type":"string","description":"What the screen shows now and whether the last steps worked. At most 12 words, in Turkish."},
+          "observation":{"type":"string","description":"What the screen shows now and whether the last steps worked. At most 12 words, in LANGUAGE."},
           "notes":{"type":"string","description":"Lasting facts for later turns. Leave out to keep the current notes."},
           "actions":{"type":"array","items":{"type":"object","properties":{
             "op":{"type":"string","enum":["click","double_click","right_click","move","drag","scroll","type","key","open_url","pause"]},
@@ -54,11 +55,11 @@ public sealed class OpenRouterModel(HttpClient http, string apiKey, string model
             "text":{"type":"string","description":"Text for type, keys for key (enter, ctrl+l, win), address for open_url."},
             "amount":{"type":"integer","description":"scroll: notches, positive is down. pause: milliseconds, at most 3000."},
             "risky":{"type":"boolean"}},"required":["op"]}},
-          "wait_for_change":{"type":"boolean","description":"After the actions, watch the screen until it changes."},
+          "wait":{"type":"string","enum":["none","screen","reply"],"description":"After the actions, watch the screen until it changes (screen) or until somebody else has answered (reply)."},
           "max_wait_seconds":{"type":"integer"},
           "wait_region":{"type":"object","properties":{"x":{"type":"number"},"y":{"type":"number"},"width":{"type":"number"},"height":{"type":"number"}},"required":["x","y","width","height"]},
           "status":{"type":"string","enum":["continue","finished","blocked"]},
-          "message":{"type":"string","description":"For finished or blocked: what the user should know, in Turkish."},
+          "message":{"type":"string","description":"For finished or blocked: what the user should know, in LANGUAGE."},
           "next_is_hard":{"type":"boolean"}},
           "required":["observation","actions","status"]}}}
         """)!;
@@ -79,6 +80,8 @@ public sealed class OpenRouterModel(HttpClient http, string apiKey, string model
     private string SupportedEffort(string effort) =>
         effort == "medium" && modelId.StartsWith("deepseek/", StringComparison.Ordinal) ? "high" : effort;
 
+    private static string InLanguage(string text) => text.Replace("LANGUAGE", ForModel);
+
     private static string Describe(ScreenView view)
     {
         var text = new StringBuilder($"SCREEN: {view.Width}x{view.Height}, front window: {view.Window}\n");
@@ -89,8 +92,8 @@ public sealed class OpenRouterModel(HttpClient http, string apiKey, string model
         return text.ToString();
     }
 
-    private async Task<Reply<T>> AskAsync<T>(string system, string text, ScreenView view, JsonNode tool, string effort,
-        Func<JsonElement, T> read, CancellationToken ct)
+    private async Task<Reply<TAnswer>> AskAsync<TAnswer>(string system, string text, ScreenView view, JsonNode tool, string effort,
+        Func<JsonElement, TAnswer> read, CancellationToken ct)
     {
         var clock = Stopwatch.StartNew();
         double cost = 0;
@@ -105,10 +108,10 @@ public sealed class OpenRouterModel(HttpClient http, string apiKey, string model
                 ["max_tokens"] = effort == "low" ? LowEffortTokens : 16000,
                 ["reasoning"] = new JsonObject { ["effort"] = SupportedEffort(effort) },
                 ["usage"] = new JsonObject { ["include"] = true },
-                ["tools"] = new JsonArray(tool.DeepClone()),
+                ["tools"] = new JsonArray(JsonNode.Parse(InLanguage(tool.ToJsonString()))!),
                 ["tool_choice"] = "auto",
                 ["messages"] = new JsonArray(
-                    new JsonObject { ["role"] = "system", ["content"] = system },
+                    new JsonObject { ["role"] = "system", ["content"] = InLanguage(system) },
                     new JsonObject
                     {
                         ["role"] = "user",
@@ -132,9 +135,9 @@ public sealed class OpenRouterModel(HttpClient http, string apiKey, string model
                 using var response = await http.SendAsync(request, timeout.Token);
                 var json = await response.Content.ReadAsStringAsync(timeout.Token);
                 if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
-                    throw new ModelException("OpenRouter anahtarı kabul edilmedi. Ayarlardan yeniden gir.");
+                    throw new ModelException(T("OpenRouter anahtarı kabul edilmedi. Ayarlardan yeniden gir.", "OpenRouter did not accept the key. Enter it again in settings."));
                 if (response.StatusCode == HttpStatusCode.PaymentRequired)
-                    throw new ModelException("OpenRouter bakiyesi yetersiz.");
+                    throw new ModelException(T("OpenRouter bakiyesi yetersiz.", "Not enough OpenRouter credit."));
                 if (!response.IsSuccessStatusCode)
                 {
                     problem = $"OpenRouter {(int)response.StatusCode}: {json[..Math.Min(json.Length, 300)]}";
@@ -155,17 +158,17 @@ public sealed class OpenRouterModel(HttpClient http, string apiKey, string model
                     {
                         using var parsed = JsonDocument.Parse(arguments);
                         var provider = root.TryGetProperty("provider", out var p) && p.ValueKind == JsonValueKind.String ? p.GetString()! : "";
-                        return new Reply<T>(read(parsed.RootElement), cost, clock.Elapsed.TotalSeconds, tokens, provider, string.Join(" | ", problems));
+                        return new Reply<TAnswer>(read(parsed.RootElement), cost, clock.Elapsed.TotalSeconds, tokens, provider, string.Join(" | ", problems));
                     }
-                    problem = "Model geçerli bir adım göndermedi.";
+                    problem = T("Model geçerli bir adım göndermedi.", "The model did not send a valid step.");
                     badAnswer = true;
                 }
             }
-            catch (OperationCanceledException) when (!ct.IsCancellationRequested) { problem = "Model 120 saniyede yanıt vermedi."; }
-            catch (HttpRequestException error) { problem = $"Bağlantı hatası: {error.Message}"; }
+            catch (OperationCanceledException) when (!ct.IsCancellationRequested) { problem = T("Model 120 saniyede yanıt vermedi.", "The model did not answer in 120 seconds."); }
+            catch (HttpRequestException error) { problem = T("Bağlantı hatası: ", "Connection error: ") + error.Message; }
             catch (Exception error) when (error is JsonException or InvalidOperationException or FormatException)
             {
-                problem = "Modelin yanıtı okunamadı.";
+                problem = T("Modelin yanıtı okunamadı.", "The model's answer could not be read.");
                 badAnswer = true;
             }
 

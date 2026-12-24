@@ -24,7 +24,7 @@ internal sealed class EscapeStop
             while (hooked && Native.GetMessage(out _, IntPtr.Zero, 0, 0) > 0) { }
         }) { IsBackground = true, Name = "Esc" }.Start();
         ready.Wait();
-        if (!hooked) throw new InvalidOperationException("Acil durdurma tuşu kurulamadı.");
+        if (!hooked) throw new InvalidOperationException(T("Acil durdurma tuşu kurulamadı.", "The emergency stop key could not be set up."));
     }
 
     private IntPtr Handle(int code, IntPtr wParam, IntPtr lParam)
