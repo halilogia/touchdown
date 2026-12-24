@@ -1,0 +1,97 @@
+using SherpaOnnx;
+
+namespace Touchdown.Speech;
+
+/// <summary>Turns 16 kHz mono sound into Turkish text while it is spoken. Everything runs on this PC.</summary>
+internal sealed class TurkishRecognizer : IDisposable
+{
+    public const int SampleRate = 16_000;
+    private readonly OnlineRecognizer _recognizer;
+
+    public TurkishRecognizer(string folder)
+    {
+        var config = new OnlineRecognizerConfig();
+        config.FeatConfig.SampleRate = SampleRate;
+        config.FeatConfig.FeatureDim = 80;
+        config.ModelConfig.Transducer.Encoder = Path.Combine(folder, "encoder.int8.onnx");
+        config.ModelConfig.Transducer.Decoder = Path.Combine(folder, "decoder.int8.onnx");
+        config.ModelConfig.Transducer.Joiner = Path.Combine(folder, "joiner.int8.onnx");
+        config.ModelConfig.Tokens = Path.Combine(folder, "tokens.txt");
+        config.ModelConfig.NumThreads = 1;
+        config.ModelConfig.Provider = "cpu";
+        config.DecodingMethod = "modified_beam_search";
+        config.MaxActivePaths = 4;
+        config.EnableEndpoint = 0;
+        _recognizer = new OnlineRecognizer(config);
+    }
+
+    public Utterance Begin() => new(_recognizer);
+    public void Dispose() => _recognizer.Dispose();
+
+    /// <summary>One spoken task.</summary>
+    internal sealed class Utterance(OnlineRecognizer recognizer) : IDisposable
+    {
+        private const float TargetPeak = 0.5f, MaxGain = 8f;
+        private readonly OnlineStream _stream = recognizer.CreateStream();
+        private float _peak = 0.15f;
+
+        public SpeechEnd End { get; } = new();
+        public string Text { get; private set; } = "";
+        /// <summary>How loud the last piece was, from 0 to 1.</summary>
+        public float Level { get; private set; }
+
+        public void Feed(float[] samples)
+        {
+            float loudest = 0;
+            foreach (var s in samples) loudest = Math.Max(loudest, Math.Abs(s));
+            // Quiet microphones lose words, so speech is raised toward one level using the recent peak.
+            _peak = Math.Max(Math.Max(loudest, _peak * MathF.Pow(0.97f, (float)samples.Length / SampleRate)), 0.02f);
+            float gain = Math.Min(MaxGain, TargetPeak / _peak);
+            Level = Math.Min(1, loudest * gain / TargetPeak);
+            _stream.AcceptWaveform(SampleRate, Array.ConvertAll(samples, s => s * gain));
+            bool newText = Decode();
+            End.Add((double)samples.Length / SampleRate, loudest > _peak * 0.2f, newText, Text.Length > 0);
+        }
+
+        public string Finish()
+        {
+            // The model hears ahead before it writes; without silence at the end the last word is lost.
+            _stream.AcceptWaveform(SampleRate, new float[2 * SampleRate]);
+            _stream.InputFinished();
+            Decode();
+            return Text;
+        }
+
+        private bool Decode()
+        {
+            while (recognizer.IsReady(_stream)) recognizer.Decode(_stream);
+            var text = (recognizer.GetResult(_stream).Text ?? "").Trim();
+            if (text == Text) return false;
+            Text = text;
+            return true;
+        }
+
+        public void Dispose() => _stream.Dispose();
+    }
+}
+
+/// <summary>Decides when the user has finished speaking.</summary>
+internal sealed class SpeechEnd
+{
+    // Long tasks are said with pauses for thought, so a short breath must not start the task.
+    private const double QuietAfterSpeech = 1.8, UnchangedText = 0.8, NoisyRoom = 3.5, NothingSaid = 8, Longest = 60;
+    private double _time, _lastLoud, _lastText;
+    private bool _hasText;
+
+    public bool Reached => _time >= Longest || (_hasText
+        ? (_time - _lastLoud >= QuietAfterSpeech && _time - _lastText >= UnchangedText) || _time - _lastText >= NoisyRoom
+        : _time >= NothingSaid);
+
+    public void Add(double seconds, bool loud, bool newText, bool hasText)
+    {
+        _time += seconds;
+        if (loud) _lastLoud = _time;
+        if (newText) _lastText = _time;
+        _hasText = hasText;
+    }
+}

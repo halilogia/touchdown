@@ -1,0 +1,113 @@
+<Window x:Class="Touchdown.UI.BarWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Touchdown" Icon="/Touchdown;component/touchdown.ico" Width="600" SizeToContent="Height" WindowStyle="None" ResizeMode="NoResize"
+        AllowsTransparency="True" Background="Transparent" Topmost="True"
+        FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="14" Foreground="#F3F1EC"
+        TextOptions.TextFormattingMode="Display">
+    <Window.Resources>
+        <SolidColorBrush x:Key="Panel" Color="#F2181A1F"/>
+        <SolidColorBrush x:Key="Line" Color="#33FFFFFF"/>
+        <SolidColorBrush x:Key="Quiet" Color="#A9A69E"/>
+        <SolidColorBrush x:Key="Field" Color="#1AFFFFFF"/>
+        <SolidColorBrush x:Key="Amber" Color="#F2B84B"/>
+        <Style TargetType="Button">
+            <Setter Property="Foreground" Value="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Window}}"/>
+            <Setter Property="Background" Value="{StaticResource Field}"/>
+            <Setter Property="Padding" Value="14,7"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Box" Background="{TemplateBinding Background}" CornerRadius="10" Padding="{TemplateBinding Padding}"
+                                BorderThickness="1.5" BorderBrush="Transparent">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Box" Property="Opacity" Value="0.8"/></Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Box" Property="BorderBrush" Value="{StaticResource Amber}"/></Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="Icon" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+            <Setter Property="FontFamily" Value="Segoe Fluent Icons, Segoe MDL2 Assets"/>
+            <Setter Property="FontSize" Value="13"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="Width" Value="34"/>
+            <Setter Property="Height" Value="34"/>
+            <Setter Property="Padding" Value="0"/>
+        </Style>
+        <Style x:Key="Input" TargetType="Control">
+            <Setter Property="Background" Value="{StaticResource Field}"/>
+            <Setter Property="Foreground" Value="#F3F1EC"/>
+            <Setter Property="BorderBrush" Value="{StaticResource Line}"/>
+            <Setter Property="Padding" Value="8,6"/>
+            <Setter Property="Margin" Value="0,4,0,10"/>
+        </Style>
+    </Window.Resources>
+
+    <Border Background="{StaticResource Panel}" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="20" Padding="14,10"
+            MouseLeftButtonDown="OnDrag">
+        <StackPanel>
+            <DockPanel>
+                <Path x:Name="Dot" Width="16" Height="25" Margin="2,0,11,0" Fill="{StaticResource Quiet}" VerticalAlignment="Center" Stretch="Uniform" RenderTransformOrigin="0.5,0.5"
+                      Data="M32,46 L49.2,18.4 L39.1,20.4 L40.8,8.2 L35.1,7.3 L33.4,19.2 L24.7,14.2 Z"/>
+                <Button x:Name="CloseButton" DockPanel.Dock="Right" Style="{StaticResource Icon}" Content="&#xE8BB;" ToolTip="Kapat" AutomationProperties.Name="Kapat" Click="OnClose"/>
+                <Button DockPanel.Dock="Right" Style="{StaticResource Icon}" Content="&#xE921;" ToolTip="Küçült" AutomationProperties.Name="Küçült" Click="OnMinimize"/>
+                <Button x:Name="SettingsButton" DockPanel.Dock="Right" Style="{StaticResource Icon}" Content="&#xE713;" ToolTip="Ayarlar" AutomationProperties.Name="Ayarlar" Click="OnSettings"/>
+                <Button x:Name="StopButton" DockPanel.Dock="Right" Content="Durdur" Background="#B3402E" Margin="8,0,4,0" ToolTip="Esc'ye iki kez basmak da durdurur" Click="OnStop" Visibility="Collapsed"/>
+                <Button x:Name="StartButton" DockPanel.Dock="Right" Content="Başlat" Background="{StaticResource Amber}" Foreground="#1B1710" FontWeight="SemiBold" Margin="8,0,4,0" Click="OnStart"/>
+                <Button x:Name="MicButton" DockPanel.Dock="Right" Style="{StaticResource Icon}" Content="&#xE720;" FontSize="16" ToolTip="Konuş" AutomationProperties.Name="Konuş" Click="OnMic"/>
+                <Grid>
+                    <TextBox x:Name="Goal" Background="Transparent" BorderThickness="0" Foreground="#F3F1EC" CaretBrush="{StaticResource Amber}" FontSize="16"
+                             VerticalAlignment="Center" AutomationProperties.Name="Yapılacak iş" PreviewKeyDown="OnGoalKey" PreviewMouseLeftButtonDown="OnGoalClick" TextChanged="OnGoalChanged"/>
+                    <TextBlock x:Name="Hint" Text="Ne yapayım?" Foreground="{StaticResource Quiet}" FontSize="16" IsHitTestVisible="False" VerticalAlignment="Center" Margin="3,0,0,0"/>
+                    <TextBlock x:Name="PhaseText" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center" Margin="3,0,0,0" TextTrimming="CharacterEllipsis" Visibility="Collapsed"/>
+                </Grid>
+            </DockPanel>
+
+            <StackPanel x:Name="StatusPanel" Margin="26,8,8,4" Visibility="Collapsed">
+                <ScrollViewer MaxHeight="220" VerticalScrollBarVisibility="Auto">
+                    <TextBlock x:Name="StatusText" TextWrapping="Wrap" LineHeight="20"/>
+                </ScrollViewer>
+                <TextBlock x:Name="Facts" Foreground="{StaticResource Quiet}" FontSize="12" Margin="0,6,0,0" TextWrapping="Wrap"/>
+            </StackPanel>
+
+            <StackPanel x:Name="QuestionPanel" Margin="26,10,8,6" Visibility="Collapsed">
+                <TextBlock Text="Onayın gerekiyor" FontWeight="SemiBold" Foreground="{StaticResource Amber}"/>
+                <ScrollViewer MaxHeight="180" VerticalScrollBarVisibility="Auto" Margin="0,4,0,10">
+                    <TextBlock x:Name="QuestionText" TextWrapping="Wrap"/>
+                </ScrollViewer>
+                <StackPanel Orientation="Horizontal">
+                    <Button Content="Yapma" Click="OnRefuse"/>
+                    <Button Content="İzin ver" Margin="8,0,0,0" Background="{StaticResource Amber}" Foreground="#1B1710" FontWeight="SemiBold" Click="OnAllow"/>
+                </StackPanel>
+            </StackPanel>
+
+            <StackPanel x:Name="SettingsPanel" Margin="26,12,8,6" Visibility="Collapsed">
+                <TextBlock x:Name="KeyLabel" Text="OpenRouter anahtarı"/>
+                <PasswordBox x:Name="KeyBox" Style="{StaticResource Input}" CaretBrush="{StaticResource Amber}" AutomationProperties.Name="OpenRouter anahtarı"/>
+                <TextBlock Text="Model"/>
+                <TextBox x:Name="ModelBox" Style="{StaticResource Input}" CaretBrush="{StaticResource Amber}" AutomationProperties.Name="Model" Margin="0,4,0,6"/>
+                <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
+                    <Button Content="Haiku" Tag="anthropic/claude-haiku-5.5" Click="OnPickModel" Padding="10,4"/>
+                    <Button Content="DeepSeek" Tag="deepseek/deepseek-v4.1-flash-1214" Click="OnPickModel" Padding="10,4" Margin="6,0,0,0"/>
+                    <Button Content="Muse" Tag="meta/muse-ember-1.1" Click="OnPickModel" Padding="10,4" Margin="6,0,0,0"/>
+                </StackPanel>
+                <TextBlock Text="İş başına en fazla (dolar)"/>
+                <TextBox x:Name="BudgetBox" Style="{StaticResource Input}" CaretBrush="{StaticResource Amber}" Width="90" HorizontalAlignment="Left" AutomationProperties.Name="İş başına en fazla dolar"/>
+                <TextBlock Text="Kısayol (çubuğu açar ve dinlemeye başlar)"/>
+                <StackPanel Orientation="Horizontal" Margin="0,4,0,12">
+                    <RadioButton x:Name="OwnShortcut" Content="Ctrl+Alt+Boşluk" Foreground="#F3F1EC"/>
+                    <RadioButton x:Name="SkydiveShortcut" Content="Ctrl+Shift+Boşluk (Skydive ile aynı)" Foreground="#F3F1EC" Margin="16,0,0,0"/>
+                </StackPanel>
+                <CheckBox x:Name="PicturesBox" Foreground="#F3F1EC" Content="Her adımın ekran görüntüsünü bu bilgisayarda sakla" Margin="0,0,0,12"/>
+                <TextBlock x:Name="SettingsError" Foreground="#FF9B87" TextWrapping="Wrap" Margin="0,0,0,8" Visibility="Collapsed"/>
+                <Button Content="Kaydet" HorizontalAlignment="Left" Background="{StaticResource Amber}" Foreground="#1B1710" FontWeight="SemiBold" Click="OnSaveSettings"/>
+                <TextBlock Text="Çalışırken ana ekranının görüntüsü OpenRouter üzerinden modele gider. Sesin bu bilgisayarda yazıya çevrilir ve saklanmaz. Türkçe konuşma tanıma: Powered by mihu" Foreground="{StaticResource Quiet}" FontSize="12" TextWrapping="Wrap" Margin="0,12,0,0"/>
+            </StackPanel>
+        </StackPanel>
+    </Border>
+</Window>

@@ -1,0 +1,190 @@
+using System.Text.Json;
+
+namespace Touchdown.Tests;
+
+public class TaskRunnerTests
+{
+    private static readonly AgentAction Click = new("click", 10, 10);
+
+    private static Plan Turn(string status, params AgentAction[] actions) => new("ekran", "not", actions, false, 15, null, status, "sonuç", false);
+
+    private sealed class FakeModel(IEnumerable<Plan> plans, params bool[] verdicts) : IModel
+    {
+        private readonly Queue<Plan> _plans = new(plans);
+        private readonly Queue<bool> _verdicts = new(verdicts);
+        public List<string> Efforts { get; } = [];
+        public List<string> Histories { get; } = [];
+
+        public Task<Reply<Plan>> DecideAsync(string goal, string history, ScreenView view, string effort, CancellationToken ct)
+        {
+            Efforts.Add(effort);
+            Histories.Add(history);
+            return Task.FromResult(new Reply<Plan>(_plans.Dequeue(), 0.01, 1, 10));
+        }
+
+        public Task<Reply<Verdict>> VerifyAsync(string goal, string history, string claim, ScreenView view, CancellationToken ct) =>
+            Task.FromResult(new Reply<Verdict>(new Verdict(_verdicts.Dequeue(), "maç sürüyor"), 0.01, 1, 10));
+    }
+
+    private sealed class FakeDesktop : IDesktop
+    {
+        public Task<ScreenView> LookAsync(CancellationToken ct) => Task.FromResult(new ScreenView([], 100, 100, "test", []));
+        public Task<ActionResult> RunAsync(AgentAction a, ScreenView v, CancellationToken ct) => Task.FromResult(new ActionResult(true, ""));
+        public Task<bool> WaitForChangeAsync(Region? r, ScreenView v, bool a, TimeSpan l, CancellationToken ct) => Task.FromResult(true);
+        public Task SettleAsync(CancellationToken ct) => Task.CompletedTask;
+    }
+
+    private sealed class NoLog : IRunLog
+    {
+        public void Write(string kind, object data) { }
+        public void Picture(int turn, byte[] jpeg) { }
+    }
+
+    private static Task<RunResult> Run(FakeModel model, Limits? limits = null, CancellationToken ct = default) =>
+        new TaskRunner(model, new FakeDesktop(), new NoLog(), limits ?? new Limits(), _ => { }).RunAsync("maçı sonuna kadar oyna", ct);
+
+    [Test]
+    public async Task ClaimWithoutProof_DoesNotEndTheTask()
+    {
+        // The Benson failure: "done" without any step, in the middle of a game.
+        var model = new FakeModel([Turn("continue", Click), Turn("finished"), Turn("continue", Click), Turn("finished")], false, true);
+        var result = await Run(model);
+        Assert.That(result.Ending, Is.EqualTo(Ending.Finished));
+        Assert.That(result.Turns, Is.EqualTo(4));
+        Assert.That(model.Histories[2], Does.Contain("maç sürüyor"));
+        Assert.That(result.Cost, Is.EqualTo(0.06).Within(1e-9));
+    }
+
+    [Test]
+    public async Task FalseClaims_EndAsUnconfirmed_NotAsFinished()
+    {
+        var result = await Run(new FakeModel(Enumerable.Repeat(Turn("finished"), 4), false, false, false, false));
+        Assert.That(result.Ending, Is.EqualTo(Ending.Unconfirmed));
+    }
+
+    [Test]
+    public async Task GivingUp_IsQuestionedOnce()
+    {
+        var model = new FakeModel([Turn("blocked"), Turn("blocked")]);
+        var result = await Run(model);
+        Assert.That(result.Ending, Is.EqualTo(Ending.NeedsUser));
+        Assert.That(model.Histories[1], Does.Contain("Make the decision yourself"));
+    }
+
+    [Test]
+    public async Task IdleTurns_RaiseEffortAndKeepIt()
+    {
+        var idle = Turn("continue");
+        var act = Turn("continue", Click);
+        var model = new FakeModel([idle, act, idle, act, act, Turn("finished")], true);
+        await Run(model);
+        Assert.That(model.Efforts, Is.EqualTo(new[] { "low", "medium", "low", "medium", "medium", "medium" }));
+    }
+
+    [Test]
+    public async Task Budget_StopsTheTask()
+    {
+        var result = await Run(new FakeModel(Enumerable.Repeat(Turn("continue", Click), 10)), new Limits(Dollars: 0.03));
+        Assert.That(result.Ending, Is.EqualTo(Ending.LimitReached));
+        Assert.That(result.Turns, Is.LessThanOrEqualTo(4));
+    }
+
+    [Test]
+    public async Task Stop_EndsAsStopped()
+    {
+        var result = await Run(new FakeModel([]), ct: new CancellationToken(true));
+        Assert.That(result.Ending, Is.EqualTo(Ending.Stopped));
+    }
+
+    [TestCase("Sil", true)]
+    [TestCase("GÖNDER", true)]
+    [TestCase("Satın Al", true)]
+    [TestCase("Ödeme yap", true)]
+    [TestCase("Send message", true)]
+    [TestCase("Silver Oyuncular", false)]
+    [TestCase("Yeni maç", false)]
+    [TestCase("", false)]
+    public void RiskyButtons(string name, bool risky) => Assert.That(SafetyRules.IsRiskyButton(name), Is.EqualTo(risky));
+
+    [Test]
+    public void DangerousRoutes_AreClosed()
+    {
+        Assert.That(SafetyRules.IsBlockedKey("win+r"));
+        Assert.That(SafetyRules.IsBlockedKey("win"), Is.False);
+        Assert.That(SafetyRules.IsTerminal("WindowsTerminal"));
+        Assert.That(SafetyRules.IsAllowedAddress("file:///C:/x.exe"), Is.False);
+        Assert.That(SafetyRules.IsAllowedAddress("https://www.chess.com"));
+    }
+
+    [Test]
+    public void InputSize_MatchesWindows() =>
+        Assert.That(System.Runtime.InteropServices.Marshal.SizeOf<Native.Input>(), Is.EqualTo(40));
+
+    [Test]
+    public void Keys_AreParsed()
+    {
+        Assert.That(InputSender.ParseKeys("ctrl+l"), Is.EqualTo(new ushort[] { 0x11, 0x4C }));
+        Assert.That(InputSender.ParseKeys("f5"), Is.EqualTo(new ushort[] { 0x74 }));
+        Assert.That(InputSender.ParseKeys("nonsense"), Is.Null);
+    }
+
+    [Test]
+    public async Task ScreenWatch_ReturnsOnlyAfterAChangeComesToRest()
+    {
+        var size = ScreenWatch.GridWidth * ScreenWatch.GridHeight;
+        var still = new byte[size];
+        var moved = new byte[size];
+        Array.Fill(moved, (byte)200, 0, 40);
+        int looks = 0;
+        Assert.That(await ScreenWatch.WaitAsync(() => ++looks < 4 ? still : moved, TimeSpan.FromSeconds(5), TimeSpan.FromMilliseconds(30), default, 5));
+        Assert.That(looks, Is.LessThan(100));
+        Assert.That(await ScreenWatch.WaitAsync(() => still, TimeSpan.FromMilliseconds(60), TimeSpan.FromMilliseconds(30), default, 5), Is.False);
+    }
+
+    [Test]
+    public async Task ScreenWatch_SeesAChangeThatCameBeforeTheWait()
+    {
+        // The first chess trial: the opponent moved while the model was thinking, and the program then waited 60 s.
+        var size = ScreenWatch.GridWidth * ScreenWatch.GridHeight;
+        var moved = new byte[size];
+        Array.Fill(moved, (byte)200, 0, 40);
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        Assert.That(await ScreenWatch.WaitAsync(() => moved, TimeSpan.FromSeconds(20), TimeSpan.FromMilliseconds(30), default, 5, seen: new byte[size]));
+        Assert.That(clock.Elapsed.TotalSeconds, Is.LessThan(2));
+    }
+
+    [Test]
+    public async Task ScreenWatch_DoesNotWaitForeverOnAMovingPage()
+    {
+        var size = ScreenWatch.GridWidth * ScreenWatch.GridHeight;
+        int looks = 0;
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        Assert.That(await ScreenWatch.WaitAsync(() => { var a = new byte[size]; Array.Fill(a, (byte)(++looks % 2 * 200)); return a; },
+            TimeSpan.FromSeconds(20), TimeSpan.FromMilliseconds(400), default, 20));
+        Assert.That(clock.Elapsed.TotalSeconds, Is.LessThan(5));
+    }
+
+    [Test]
+    public void SeenPart_MatchesAFreshPictureOfTheSamePart()
+    {
+        // A wait compares a part of the old full picture with a new picture of only that part.
+        using var full = new System.Drawing.Bitmap(400, 300, System.Drawing.Imaging.PixelFormat.Format24bppRgb);
+        for (int x = 0; x < 400; x++) for (int y = 0; y < 300; y++) full.SetPixel(x, y, (x / 25 + y / 25) % 2 == 0 ? System.Drawing.Color.White : System.Drawing.Color.Black);
+        var part = new System.Drawing.Rectangle(110, 60, 200, 200);
+        using var fresh = full.Clone(part, full.PixelFormat);
+        Assert.That(ScreenWatch.Differs(WindowsDesktop.Grey(full, part), WindowsDesktop.Grey(fresh, new System.Drawing.Rectangle(0, 0, 200, 200))), Is.False);
+    }
+
+    [Test]
+    public void ToolCall_IsRead()
+    {
+        using var json = JsonDocument.Parse("""
+            {"choices":[{"message":{"tool_calls":[{"function":{"name":"act","arguments":"{\"observation\":\"o\",\"notes\":\"n\",\"actions\":[{\"op\":\"click\",\"id\":3}],\"status\":\"continue\",\"wait_for_change\":true}"}}]}}]}
+            """);
+        using var arguments = JsonDocument.Parse(PlanReader.ToolArguments(json.RootElement)!);
+        var plan = PlanReader.ReadPlan(arguments.RootElement);
+        Assert.That(plan.Actions.Single().Id, Is.EqualTo(3));
+        Assert.That(plan.WaitForChange);
+        Assert.That(plan.MaxWaitSeconds, Is.EqualTo(15));
+    }
+}

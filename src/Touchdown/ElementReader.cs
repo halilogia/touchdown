@@ -1,0 +1,74 @@
+using System.Windows.Automation;
+
+namespace Touchdown;
+
+/// <summary>Reads names of buttons and fields through Windows UI Automation, with a time limit because some windows answer slowly.</summary>
+internal static class ElementReader
+{
+    private const int Most = 120;
+    private static Task? _running;
+
+    /// <summary>Why the last reading failed, for the self-check and the log.</summary>
+    public static string LastError { get; private set; } = "";
+
+    private static readonly ControlType[] Kinds =
+    [
+        ControlType.Button, ControlType.Edit, ControlType.Hyperlink, ControlType.CheckBox, ControlType.ComboBox, ControlType.ListItem,
+        ControlType.MenuItem, ControlType.RadioButton, ControlType.TabItem, ControlType.TreeItem
+    ];
+
+    public static async Task<IReadOnlyList<ScreenElement>> ReadAsync(IntPtr window, int width, int height, double scale, CancellationToken ct) =>
+        await Limited(() => Read(window, width, height, scale), 900, ct) ?? [];
+
+    public static Task<string?> NameAtAsync(int x, int y, CancellationToken ct) =>
+        Limited<string>(() => AutomationElement.FromPoint(new System.Windows.Point(x, y))?.Current.Name ?? "", 500, ct);
+
+    public static Task<(string Name, bool Password)?> FocusedAsync(CancellationToken ct) => LimitedValue(() =>
+    {
+        var e = AutomationElement.FocusedElement;
+        return e is null ? ("", false) : (e.Current.Name ?? "", e.Current.IsPassword);
+    }, 500, ct);
+
+    private static List<ScreenElement> Read(IntPtr window, int width, int height, double scale)
+    {
+        var request = new CacheRequest();
+        request.Add(AutomationElement.NameProperty);
+        request.Add(AutomationElement.ControlTypeProperty);
+        request.Add(AutomationElement.BoundingRectangleProperty);
+        var kinds = new OrCondition([.. Kinds.Select(k => new PropertyCondition(AutomationElement.ControlTypeProperty, k))]);
+        var visible = new AndCondition(kinds, new PropertyCondition(AutomationElement.IsOffscreenProperty, false));
+
+        AutomationElementCollection found;
+        using (request.Activate())
+            found = AutomationElement.FromHandle(window).FindAll(TreeScope.Descendants, visible);
+
+        var list = new List<ScreenElement>();
+        foreach (AutomationElement e in found)
+        {
+            var box = e.Cached.BoundingRectangle;
+            var name = (e.Cached.Name ?? "").Replace('\n', ' ').Trim();
+            if (box.IsEmpty || box.Width < 4 || box.Height < 4 || name.Length == 0) continue;
+            int x = (int)((box.X + box.Width / 2) * scale), y = (int)((box.Y + box.Height / 2) * scale);
+            if (x < 0 || y < 0 || x >= width || y >= height) continue;
+            var kind = e.Cached.ControlType.ProgrammaticName.Replace("ControlType.", "");
+            list.Add(new ScreenElement(list.Count + 1, kind, name.Length > 80 ? name[..80] : name, x, y));
+            if (list.Count == Most) break;
+        }
+        return list;
+    }
+
+    private static async Task<T?> Limited<T>(Func<T> read, int ms, CancellationToken ct) where T : class
+    {
+        // A window that did not answer last time may still be busy: do not pile up requests on it.
+        if (_running is { IsCompleted: false }) return null;
+        var task = Task.Run(() => { try { return read(); } catch (Exception e) { LastError = $"{e.GetType().Name}: {e.Message}"; return null; } }, CancellationToken.None);
+        _running = task;
+        return await Task.WhenAny(task, Task.Delay(ms, ct)) == task ? await task : null;
+    }
+
+    private static async Task<T?> LimitedValue<T>(Func<T> read, int ms, CancellationToken ct) where T : struct
+    {
+        var boxed = await Limited<object>(() => read(), ms, ct);
+        return boxed is T value ? value : null;
+    }
+}

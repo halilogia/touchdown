@@ -1,0 +1,215 @@
+using System.Diagnostics;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
+
+namespace Touchdown;
+
+/// <summary>What the desktop needs from the program's own window.</summary>
+public interface IUserSurface
+{
+    Task<bool> AskAsync(string question, CancellationToken ct);
+    /// <summary>Lets clicks fall through the bar until disposed, so the agent can reach what is under it but never the bar itself.</summary>
+    IDisposable StepAside();
+    void PointAt(int x, int y);
+}
+
+/// <summary>The main screen of this PC: looks, waits and acts on it.</summary>
+public sealed class WindowsDesktop(IUserSurface user) : IDesktop
+{
+    private const int PictureWidth = 1280;
+    private static readonly ImageCodecInfo Jpeg = ImageCodecInfo.GetImageEncoders().First(c => c.FormatID == ImageFormat.Jpeg.Guid);
+
+    /// <summary>The screen as the model last saw it, the starting point for waiting.</summary>
+    private Bitmap? _seen;
+
+    private static Rectangle Bounds => System.Windows.Forms.Screen.PrimaryScreen!.Bounds;
+
+    public async Task<ScreenView> LookAsync(CancellationToken ct)
+    {
+        var bounds = Bounds;
+        double scale = Math.Min(1.0, (double)PictureWidth / bounds.Width);
+        int width = (int)(bounds.Width * scale), height = (int)(bounds.Height * scale);
+        var window = Native.GetForegroundWindow();
+        var elements = ElementReader.ReadAsync(window, width, height, scale, ct);
+        _seen?.Dispose();
+        _seen = Capture(bounds);
+        var picture = Picture(_seen, width, height);
+        return new ScreenView(picture, width, height, $"{Native.WindowTitle(window)} ({Native.ProcessName(window)})", await elements);
+    }
+
+    public Task SettleAsync(CancellationToken ct) =>
+        ScreenWatch.WaitAsync(() => Grey(Bounds), TimeSpan.FromMilliseconds(900), TimeSpan.FromMilliseconds(300), ct);
+
+    public Task<bool> WaitForChangeAsync(Region? region, ScreenView view, bool afterActions, TimeSpan limit, CancellationToken ct)
+    {
+        var area = Bounds;
+        if (region is not null)
+        {
+            double back = (double)Bounds.Width / view.Width;
+            var asked = new Rectangle((int)(region.X * back), (int)(region.Y * back), (int)(region.Width * back), (int)(region.Height * back));
+            asked.Intersect(Bounds);
+            if (asked.Width >= 40 && asked.Height >= 40) area = asked;
+        }
+        byte[]? seen = null;
+        if (_seen is not null && _seen.Size == Bounds.Size)
+        {
+            var inPicture = area;
+            inPicture.Offset(-Bounds.X, -Bounds.Y);
+            seen = Grey(_seen, inPicture);
+        }
+        // After its own step the agent's change shows first and the answer to it a moment later, so rest longer there.
+        var rest = TimeSpan.FromMilliseconds(afterActions ? 1200 : 400);
+        return ScreenWatch.WaitAsync(() => Grey(area), limit, rest, ct, seen: seen);
+    }
+
+    public async Task<ActionResult> RunAsync(AgentAction action, ScreenView view, CancellationToken ct)
+    {
+        if (action.Op == "pause")
+        {
+            await Task.Delay(Math.Clamp(action.Amount, 50, 3000), ct);
+            return new(true, "");
+        }
+        if (action.Op == "open_url")
+        {
+            if (!SafetyRules.IsAllowedAddress(action.Text)) return new(false, "only http and https addresses can be opened");
+            if (action.Risky && !await user.AskAsync($"Şu adres açılsın mı?\n{action.Text}", ct)) return Refused;
+            Process.Start(new ProcessStartInfo(action.Text!) { UseShellExecute = true })?.Dispose();
+            await Task.Delay(1200, ct);
+            return new(true, "");
+        }
+
+        if ((action.Op is "type" or "key") && SafetyRules.IsTerminal(Native.ProcessName(Native.GetForegroundWindow())))
+            return new(false, "typing into a terminal is not allowed");
+        if ((action.Op is "type" or "key") && Native.IsOwnWindow(Native.GetForegroundWindow()))
+            return new(false, "no program is in front; click the window you want to type into first");
+
+        return action.Op is "type" or "key" ? await KeyboardAsync(action, ct) : await MouseAsync(action, view, ct);
+    }
+
+    private static ActionResult Refused => new(false, "the user refused this step; do not try it again");
+
+    private async Task<ActionResult> KeyboardAsync(AgentAction action, CancellationToken ct)
+    {
+        var text = action.Text ?? "";
+        if (text.Length == 0) return new(false, "text is empty");
+        var focused = await ElementReader.FocusedAsync(ct);
+
+        if (action.Op == "type")
+        {
+            if (focused?.Password == true) return new(false, "this is a password field; only the user types there");
+            bool sends = text.Contains('\n') && SafetyRules.SendsOnEnter(focused?.Name);
+            if ((action.Risky || sends) && !await user.AskAsync($"Şu metin yazılsın mı?\n{text}", ct)) return Refused;
+            await InputSender.TypeAsync(text, ct);
+            return new(true, "");
+        }
+
+        if (SafetyRules.IsBlockedKey(text)) return new(false, "this shortcut is not allowed; open programs from the Start menu");
+        if (InputSender.ParseKeys(text) is not { } keys) return new(false, $"unknown key {text}");
+        bool enterSends = keys.Contains((ushort)0x0D) && SafetyRules.SendsOnEnter(focused?.Name);
+        bool deletesFile = keys.Contains((ushort)0x2E) && Native.ProcessName(Native.GetForegroundWindow()).Equals("explorer", StringComparison.OrdinalIgnoreCase);
+        if ((action.Risky || enterSends || deletesFile) && !await user.AskAsync($"\"{text}\" tuşuna basılsın mı?\nAlan: {focused?.Name}", ct)) return Refused;
+        InputSender.Press(keys);
+        await Task.Delay(120, ct);
+        return new(true, "");
+    }
+
+    private async Task<ActionResult> MouseAsync(AgentAction action, ScreenView view, CancellationToken ct)
+    {
+        double x = action.X, y = action.Y;
+        string? listed = null;
+        if (action.Id is int id)
+        {
+            var element = view.Elements.FirstOrDefault(e => e.Id == id);
+            if (element is null) return new(false, $"there is no element {id} in the current list");
+            (x, y, listed) = (element.X, element.Y, element.Name);
+        }
+        if (x < 0 || y < 0 || x >= view.Width || y >= view.Height) return new(false, "the point is outside the screenshot");
+
+        double back = (double)Bounds.Width / view.Width;
+        int px = (int)(x * back), py = (int)(y * back);
+        if (action.Op is "click" or "double_click" or "right_click" or "drag")
+        {
+            string? name;
+            using (user.StepAside())
+                name = await ElementReader.NameAtAsync(px, py, ct) is { Length: > 0 } found ? found : listed;
+            bool risky = action.Risky || (action.Op != "right_click" && (SafetyRules.IsRiskyButton(name) || SafetyRules.IsRiskyButton(listed)));
+            if (risky && !await user.AskAsync($"Şuna tıklansın mı?\n{(string.IsNullOrEmpty(name) ? "(adı okunamayan düğme)" : name)}\nPencere: {view.Window}", ct)) return Refused;
+        }
+
+        user.PointAt(px, py);
+        using var aside = user.StepAside();
+        switch (action.Op)
+        {
+            case "click": await InputSender.ClickAsync(px, py, false, 1, ct); break;
+            case "double_click": await InputSender.ClickAsync(px, py, false, 2, ct); break;
+            case "right_click": await InputSender.ClickAsync(px, py, true, 1, ct); break;
+            case "move": InputSender.Move(px, py); break;
+            case "scroll": await InputSender.ScrollAsync(px, py, action.Amount, ct); break;
+            case "drag":
+                if (action.X2 < 0 || action.Y2 < 0 || action.X2 >= view.Width || action.Y2 >= view.Height) return new(false, "the drag ends outside the screenshot");
+                await InputSender.DragAsync(px, py, (int)(action.X2 * back), (int)(action.Y2 * back), ct);
+                break;
+            default: return new(false, $"unknown op {action.Op}");
+        }
+        await Task.Delay(120, ct);
+        return new(true, "");
+    }
+
+    private static byte[] Picture(Bitmap screen, int width, int height)
+    {
+        using var small = Shrink(screen, new Rectangle(Point.Empty, screen.Size), width, height, InterpolationMode.HighQualityBicubic);
+        using var stream = new MemoryStream();
+        using var quality = new EncoderParameters(1);
+        quality.Param[0] = new EncoderParameter(Encoder.Quality, 85L);
+        small.Save(stream, Jpeg, quality);
+        return stream.ToArray();
+    }
+
+    private static Bitmap Capture(Rectangle area)
+    {
+        var full = new Bitmap(area.Width, area.Height, PixelFormat.Format24bppRgb);
+        using var g = Graphics.FromImage(full);
+        g.CopyFromScreen(area.Location, Point.Empty, area.Size);
+        return full;
+    }
+
+    private static Bitmap Shrink(Bitmap full, Rectangle part, int width, int height, InterpolationMode mode)
+    {
+        // Without clamping, pixels next to the part bleed into its edge and look like a change.
+        using var edges = new ImageAttributes();
+        edges.SetWrapMode(WrapMode.TileFlipXY);
+        using var cut = part.Size == full.Size ? null : full.Clone(part, full.PixelFormat);
+        var small = new Bitmap(width, height, PixelFormat.Format24bppRgb);
+        using var draw = Graphics.FromImage(small);
+        draw.InterpolationMode = mode;
+        draw.DrawImage(cut ?? full, new Rectangle(0, 0, width, height), 0, 0, part.Width, part.Height, GraphicsUnit.Pixel, edges);
+        return small;
+    }
+
+    private static byte[] Grey(Rectangle area)
+    {
+        using var now = Capture(area);
+        return Grey(now, new Rectangle(Point.Empty, now.Size));
+    }
+
+    internal static byte[] Grey(Bitmap picture, Rectangle part)
+    {
+        using var small = Shrink(picture, part, ScreenWatch.GridWidth, ScreenWatch.GridHeight, InterpolationMode.HighQualityBilinear);
+        var data = small.LockBits(new Rectangle(0, 0, small.Width, small.Height), ImageLockMode.ReadOnly, PixelFormat.Format24bppRgb);
+        try
+        {
+            var raw = new byte[data.Stride * small.Height];
+            System.Runtime.InteropServices.Marshal.Copy(data.Scan0, raw, 0, raw.Length);
+            var grey = new byte[small.Width * small.Height];
+            for (int row = 0; row < small.Height; row++)
+                for (int col = 0; col < small.Width; col++)
+                {
+                    int i = row * data.Stride + col * 3;
+                    grey[row * small.Width + col] = (byte)((raw[i] + raw[i + 1] * 2 + raw[i + 2]) / 4);
+                }
+            return grey;
+        }
+        finally { small.UnlockBits(data); }
+    }
+}
