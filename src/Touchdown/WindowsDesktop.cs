@@ -12,6 +12,8 @@ public interface IUserSurface
     /// <summary>Lets clicks fall through the bar until disposed, so the agent can reach what is under it but never the bar itself.</summary>
     IDisposable StepAside();
     void PointAt(int x, int y);
+    void Draw(Drawing drawing);
+    void ClearDrawings();
 }
 
 /// <summary>The main screen of this PC: looks, waits and acts on it.</summary>
@@ -22,6 +24,7 @@ public sealed class WindowsDesktop(IUserSurface user) : IDesktop
 
     /// <summary>The screen as the model last saw it, the starting point for waiting.</summary>
     private Bitmap? _seen;
+    private ScreenView? _drawnOn;
 
     private static Rectangle Bounds => System.Windows.Forms.Screen.PrimaryScreen!.Bounds;
 
@@ -74,6 +77,13 @@ public sealed class WindowsDesktop(IUserSurface user) : IDesktop
 
     public async Task<ActionResult> RunAsync(AgentAction action, ScreenView view, CancellationToken ct)
     {
+        // Drawings explain the screen they were made for; the next step may change it.
+        if (_drawnOn is not null && _drawnOn != view)
+        {
+            user.ClearDrawings();
+            _drawnOn = null;
+        }
+        if (Drawing.IsKind(action.Op)) return Draw(action, view);
         if (action.Op == "pause")
         {
             await Task.Delay(Math.Clamp(action.Amount, 50, 3000), ct);
@@ -94,6 +104,26 @@ public sealed class WindowsDesktop(IUserSurface user) : IDesktop
             return new(false, "no program is in front; click the window you want to type into first");
 
         return action.Op is "type" or "key" ? await KeyboardAsync(action, ct) : await MouseAsync(action, view, ct);
+    }
+
+    private ActionResult Draw(AgentAction action, ScreenView view)
+    {
+        double x = action.X, y = action.Y, x2 = action.X2, y2 = action.Y2;
+        if (action.Id is int id)
+        {
+            var element = view.Elements.FirstOrDefault(e => e.Id == id);
+            if (element is null) return new(false, $"there is no element {id} in the current list");
+            if (action.Op == "arrow") (x2, y2) = (element.X, element.Y);
+            else (x, y) = (element.X, element.Y);
+        }
+        bool Outside(double px, double py) => px < 0 || py < 0 || px > view.Width || py > view.Height;
+        if (Outside(x, y) || (action.Op is "arrow" or "box" && Outside(x2, y2))) return new(false, "the point is outside the screenshot");
+        var text = (action.Text ?? "").Trim();
+        if (text.Length == 0 && action.Op is ("write" or "bubble")) return new(false, "text is empty");
+        double back = (double)Bounds.Width / view.Width;
+        _drawnOn = view;
+        user.Draw(new Drawing(action.Op, x * back, y * back, x2 * back, y2 * back, text.Length > 600 ? text[..600] + "…" : text));
+        return new(true, "");
     }
 
     private static ActionResult Refused => new(false, "the user refused this step; do not try it again");

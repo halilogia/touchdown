@@ -143,6 +143,7 @@ public sealed class TaskRunner(IModel model, IDesktop desktop, IRunLog log, Limi
 
     private static string Describe(AgentAction a) => a.Op switch
     {
+        "write" or "bubble" or "arrow" or "box" => $"showed the user a {(a.Op == "write" ? "text" : a.Op)} \"{a.Text}\"",
         "type" => $"type \"{a.Text}\"",
         "key" => $"key {a.Text}",
         "open_url" => $"open_url {a.Text}",

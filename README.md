@@ -42,10 +42,16 @@ Open settings (gear), paste your key, choose the language, and give it a task.
 |---|---|
 | **Ctrl+Alt+Space** | Open the bar and start listening. Press again to start at once. |
 | **Enter** | Start the typed task |
-| **Esc** | Cancel listening |
+| **Esc** | Cancel listening, remove drawings |
 | **Esc twice** | Stop a running task |
 
 The shortcut can be changed to Ctrl+Shift+Space in settings.
+
+## Answers on the screen
+
+Ask about what you see, such as "where do I change the size?", and it answers on the screen itself with bubbles, arrows, frames and short texts instead of clicking for you. You can keep working under the drawings. **Esc** removes them; otherwise they go away after a minute or with the next task.
+
+<p align="center"><img src="screenshots/v0.5.0/drawing-en.png" width="620" alt="Example drawings on an empty page: a text, a framed field, an arrow and a bubble"></p>
 
 ## Speech
 

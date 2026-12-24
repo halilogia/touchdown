@@ -34,10 +34,16 @@ Dişliden anahtarını yapıştır, dili seç ve bir iş ver.
 |---|---|
 | **Ctrl+Alt+Boşluk** | Çubuğu açar ve dinler. Yeniden basınca hemen başlar. |
 | **Enter** | Yazılan işi başlatır |
-| **Esc** | Dinlemekten vazgeçer |
+| **Esc** | Dinlemekten vazgeçer, çizimleri siler |
 | **İki kez Esc** | Çalışan işi durdurur |
 
 Kısayol ayarlardan Ctrl+Shift+Boşluk yapılabilir.
+
+## Ekranda cevap
+
+Gördüğün bir şeyi sor, örneğin "boyutu nereden değiştiririm?". Senin yerine tıklamak yerine ekranın üstüne baloncuk, ok, çerçeve ve kısa yazıyla cevap verir. Çizimler dururken çalışmaya devam edebilirsin. **Esc** siler; silmezsen bir dakika sonra veya yeni işte kaybolur.
+
+<p align="center"><img src="screenshots/v0.5.0/drawing-tr.png" width="620" alt="Boş sayfada örnek çizimler: yazı, çerçeveli alan, ok ve baloncuk"></p>
 
 ## Konuşma
 

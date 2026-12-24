@@ -18,6 +18,7 @@ public partial class BarWindow : Window, IUserSurface
 
     private readonly DispatcherTimer _tick = new() { Interval = TimeSpan.FromMilliseconds(300) };
     private readonly PointerRing _ring = new();
+    private readonly DrawingLayer _drawings = new();
     private readonly Stopwatch _clock = new();
     private AppSettings _settings = AppSettings.Load();
     private IntPtr _handle, _lastOther;
@@ -50,7 +51,7 @@ public partial class BarWindow : Window, IUserSurface
             e.Cancel = _closeWhenStopped = true;
             _running.Cancel();
         };
-        Closed += (_, _) => { _ring.Close(); _voice.Dispose(); };
+        Closed += (_, _) => { _ring.Close(); _drawings.Close(); _voice.Dispose(); };
         _tick.Tick += (_, _) => Tick();
     }
 
@@ -99,7 +100,7 @@ public partial class BarWindow : Window, IUserSurface
         HwndSource.FromHwnd(_handle)!.AddHook(OnMessage);
         if (!SetShortcut(_settings.Shortcut))
             ShowStatus(T("Kısayolu başka bir program kullanıyor. Ayarlardan diğerini seçebilirsin.", "Another program uses the shortcut. You can choose the other one in settings."), "");
-        _ = new EscapeStop(() => Dispatcher.BeginInvoke(() => _running?.Cancel()));
+        _ = new EscapeStop(ClearDrawings, () => Dispatcher.BeginInvoke(() => _running?.Cancel()));
         _ring.Show();
         _tick.Start();
     }
@@ -221,6 +222,7 @@ public partial class BarWindow : Window, IUserSurface
         var log = new FileRunLog(_settings.KeepPictures);
         _progress = new(Phase.Thinking, 0, 0);
         _clock.Restart();
+        _drawings.Clear();
         ShowWorking(true);
         ShowStatus(goal, "");
         if (_lastOther != IntPtr.Zero) Native.SetForegroundWindow(_lastOther);
@@ -343,6 +345,9 @@ public partial class BarWindow : Window, IUserSurface
     }
 
     public void PointAt(int x, int y) => Dispatcher.BeginInvoke(() => _ring.ShowAt(x, y));
+
+    public void Draw(Drawing drawing) => Dispatcher.BeginInvoke(() => _drawings.Draw(drawing));
+    public void ClearDrawings() => Dispatcher.BeginInvoke(_drawings.Clear);
 
     private sealed class Back(Action undo) : IDisposable { public void Dispose() => undo(); }
 

@@ -2,17 +2,18 @@ using System.Runtime.InteropServices;
 
 namespace Touchdown;
 
-/// <summary>Calls back when the user presses Esc twice quickly. Esc sent by the agent itself does not count.</summary>
+/// <summary>Calls back when the user presses Esc, and separately when Esc is pressed twice quickly. Esc sent by the agent itself does not count.</summary>
 internal sealed class EscapeStop
 {
     private const uint Injected = 0x10;
     private readonly Native.HookProc _proc;
-    private readonly Action _stop;
+    private readonly Action _once, _stop;
     private bool _down;
     private long _last;
 
-    public EscapeStop(Action stop)
+    public EscapeStop(Action once, Action stop)
     {
+        _once = once;
         _stop = stop;
         _proc = Handle;
         using var ready = new ManualResetEventSlim();
@@ -39,7 +40,7 @@ internal sealed class EscapeStop
                 {
                     long now = Environment.TickCount64;
                     if (now - _last < 700) { _last = 0; ThreadPool.QueueUserWorkItem(_ => _stop()); }
-                    else _last = now;
+                    else { _last = now; ThreadPool.QueueUserWorkItem(_ => _once()); }
                 }
                 _down = down;
             }

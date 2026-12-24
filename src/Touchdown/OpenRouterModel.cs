@@ -28,6 +28,11 @@ public sealed class OpenRouterModel(HttpClient http, string apiKey, string model
         - Set `wait` in the same turn as your own step, the program then watches the screen for free: `screen` when your step opens or loads something, `reply` when somebody else has to act after you (an opponent's move, an answer in a chat). For `reply` always give wait_region around the part that will change, such as the whole board.
         - In a game, first check whose turn it is and what the last move was. If it is not your turn, send no actions and set wait to `reply`. Before you move a piece, check that it is still there, what your move attacks and whether the piece can be taken on its new square.
 
+        Showing and explaining:
+        - You can draw over the screen for the user. Drawings change nothing on the PC and are not in your screenshots. `bubble`: text pointing at x,y or an element id. `arrow`: from x,y to x2,y2 or to an element id, with an optional short text. `box`: a frame from x,y to x2,y2, with an optional short text. `write`: free text at x,y, on an empty part of the screen.
+        - If the user asks a question about the screen, or where something is or how to do something, do not do it for them. Answer with drawings right where it matters, in LANGUAGE, short and clear. In the same turn set status to `finished` and put the same answer into `message`.
+        - Drawings of one turn replace those of earlier turns. For an ordinary task do not draw.
+
         Finishing:
         - status is `continue` until every part of the task is done. One step or one move is not the task. A game is finished only at its result screen.
         - `finished` needs proof visible on the screen or in your notes. `message` then tells the user the result in LANGUAGE.
@@ -40,7 +45,7 @@ public sealed class OpenRouterModel(HttpClient http, string apiKey, string model
         """;
 
     private const string CheckPrompt = """
-        You check whether a computer task is really finished. You did not do the work, and the claim may be wrong. Compare the task with the screenshot and the record. Every part of the task must be done and supported by the screenshot or by results in the record. One move of a game is not a finished game: it needs a result screen. If anything is missing or unclear, it is not complete. Answer only by calling `verdict`.
+        You check whether a computer task is really finished. You did not do the work, and the claim may be wrong. Compare the task with the screenshot and the record. Every part of the task must be done and supported by the screenshot or by results in the record. One move of a game is not a finished game: it needs a result screen. Drawings and answers shown to the user never appear in the screenshot: for them the record is the proof, so only check that they answer the task and fit the screen. If anything is missing or unclear, it is not complete. Answer only by calling `verdict`.
         """;
 
     private static readonly JsonNode ActTool = JsonNode.Parse("""
@@ -48,11 +53,11 @@ public sealed class OpenRouterModel(HttpClient http, string apiKey, string model
           "observation":{"type":"string","description":"What the screen shows now and whether the last steps worked. At most 12 words, in LANGUAGE."},
           "notes":{"type":"string","description":"Lasting facts for later turns. Leave out to keep the current notes."},
           "actions":{"type":"array","items":{"type":"object","properties":{
-            "op":{"type":"string","enum":["click","double_click","right_click","move","drag","scroll","type","key","open_url","pause"]},
+            "op":{"type":"string","enum":["click","double_click","right_click","move","drag","scroll","type","key","open_url","pause","bubble","arrow","box","write"]},
             "id":{"type":"integer","description":"Element from the list, instead of x and y."},
             "x":{"type":"number"},"y":{"type":"number"},
-            "x2":{"type":"number","description":"End of a drag."},"y2":{"type":"number"},
-            "text":{"type":"string","description":"Text for type, keys for key (enter, ctrl+l, win), address for open_url."},
+            "x2":{"type":"number","description":"End of a drag or arrow, or the opposite corner of a box."},"y2":{"type":"number"},
+            "text":{"type":"string","description":"Text for type, keys for key (enter, ctrl+l, win), address for open_url, words for bubble, arrow, box and write."},
             "amount":{"type":"integer","description":"scroll: notches, positive is down. pause: milliseconds, at most 3000."},
             "risky":{"type":"boolean"}},"required":["op"]}},
           "wait":{"type":"string","enum":["none","screen","reply"],"description":"After the actions, watch the screen until it changes (screen) or until somebody else has answered (reply)."},
