@@ -78,10 +78,18 @@ public class BarWindowTests
         Assert.That(answer.IsCompleted, Is.False);
         var choice = panel.Children.OfType<StackPanel>().Single().Children.OfType<Button>().Single(b => (string)b.Content == button);
         choice.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
-        Pump(200);
+        Pump(500);
         Assert.That(answer.IsCompletedSuccessfully);
         Assert.That(answer.Result, Is.EqualTo(expected));
         Assert.That(panel.Visibility, Is.EqualTo(Visibility.Collapsed));
+    }
+
+    private static void Save(FrameworkElement source, string path)
+    {
+        var picture = new System.Windows.Media.Imaging.RenderTargetBitmap((int)(source.ActualWidth * 2), (int)(source.ActualHeight * 2), 192, 192, System.Windows.Media.PixelFormats.Pbgra32);
+        picture.Render(source);
+        using var file = File.Create(path);
+        new System.Windows.Media.Imaging.PngBitmapEncoder { Frames = { System.Windows.Media.Imaging.BitmapFrame.Create(picture) } }.Save(file);
     }
 
     /// <summary>Draws the bar for the project page. Runs only when TOUCHDOWN_PICTURES names a folder. Shows made-up text, never the real screen.</summary>
@@ -94,29 +102,28 @@ public class BarWindowTests
         {
             Pump(300);
             var source = System.Windows.Media.VisualTreeHelper.GetChild(_bar, 0) as FrameworkElement;
-            var picture = new System.Windows.Media.Imaging.RenderTargetBitmap((int)(source!.ActualWidth * 2), (int)(source.ActualHeight * 2), 192, 192, System.Windows.Media.PixelFormats.Pbgra32);
-            picture.Render(source);
-            var png = new System.Windows.Media.Imaging.PngBitmapEncoder { Frames = { System.Windows.Media.Imaging.BitmapFrame.Create(picture) } };
-            using var file = File.Create(Path.Combine(folder!, name + ".png"));
-            png.Save(file);
+            Save(source!, Path.Combine(folder!, name + ".png"));
         }
         foreach (var language in new[] { Texts.English, Texts.Turkish })
         {
             SetLanguage(language);
-            Part<StackPanel>("StatusPanel").Visibility = Visibility.Collapsed;
+            Pump(300);
             Part<TextBox>("Goal").Text = Texts.T("Lichess'te bilgisayara karşı bir maç oyna", "Play a game against the computer on Lichess");
             Draw("ready-" + language);
             Part<TextBox>("Goal").Text = Texts.T("Atımı neden kaybettim?", "Why did I lose my knight?");
             Draw("question-" + language);
-            _bar.ShowWorking(true);
-            Part<TextBlock>("Facts").Text = "";
-            _ = _bar.AskAsync(Texts.T("Şuna tıklansın mı?\nGönder\nPencere: Posta", "Click this?\nSend\nWindow: Mail"), default);
+            _bar.ShowWorking(true, Texts.T("Öğretmenime ödevi gönder", "Send my homework to my teacher"));
+            _ = _bar.AskAsync(Texts.T("\"Gönder\" düğmesine tıklansın mı?\nPencere: Posta", "Click \"Send\"?\nWindow: Mail"), default);
+            Pump(300);
+            Part<TextBlock>("Facts").Text = Texts.T("Seni bekliyor  ·  4. adım  ·  0:21  ·  0,004 dolar", "Waiting for you  ·  Step 4  ·  0:21  ·  $0.004");
             Draw("approval-" + language);
             Part<Button>("AllowButton").RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
             Pump(200);
-            Part<TextBlock>("PhaseText").Text = Texts.T("Yapıyor", "Working");
-            Part<TextBlock>("StatusText").Text = Texts.T("Sıra bizde. At g1'den f3'e oynanıyor.", "Our turn. Moving the knight from g1 to f3.");
-            Part<TextBlock>("Facts").Text = Texts.T("8. adım  ·  0:39  ·  0,008 dolar", "Step 8  ·  0:39  ·  $0.008");
+            _bar.ShowWorking(true, Texts.T("Lichess'te bilgisayara karşı bir maç oyna", "Play a game against the computer on Lichess"));
+            Part<TextBlock>("Facts").Text = Texts.T("Yapıyor  ·  8. adım  ·  0:39  ·  0,008 dolar", "Working  ·  Step 8  ·  0:39  ·  $0.008");
+            _bar.AddStep(Texts.T("e4 oynandı, rakip bekleniyor.", "Played e4, waiting for the other side."));
+            _bar.AddStep(Texts.T("Rakip e5 oynadı.", "The other side played e5."));
+            _bar.AddStep(Texts.T("Sıra bizde. At g1'den f3'e oynanıyor.", "Our turn. Moving the knight from g1 to f3."));
             Draw("working-" + language);
             _bar.ShowResult(new RunResult(Ending.Finished, Texts.T("Oyunu şah mat ile kazandık.", "Won the game by checkmate."), 24, 0.031, TimeSpan.FromSeconds(233)));
         }
@@ -128,11 +135,11 @@ public class BarWindowTests
         SetLanguage(Texts.English);
         _bar.ShowResult(new RunResult(Ending.Finished, "I won the game.", 12, 0.05, TimeSpan.FromSeconds(83)));
         Assert.That(Part<TextBlock>("StatusText").Text, Is.EqualTo("Done: I won the game."));
-        Assert.That(Part<TextBlock>("Facts").Text, Is.EqualTo("Step 12  ·  1:23  ·  $0.050"));
+        Assert.That(Part<TextBlock>("Note").Text, Is.EqualTo("Step 12  ·  1:23  ·  $0.050"));
         const string onlyTurkish = "çğışöüÇĞİŞÖÜ";
-        foreach (var name in new[] { "StartButton", "StopButton", "SaveButton", "AllowButton", "RefuseButton", "OwnShortcut", "SkydiveShortcut", "PicturesBox" })
-            Assert.That((string)Part<ContentControl>(name).Content, Is.Not.Empty.And.Not.Contains("Boşluk"));
-        foreach (var name in new[] { "Hint", "QuestionTitle", "BudgetLabel", "ShortcutLabel", "PrivacyText" })
+        foreach (var name in new[] { "StopButton", "AllowButton", "RefuseButton" })
+            Assert.That((string)Part<ContentControl>(name).Content, Is.Not.Empty.And.Not.EqualTo("Durdur").And.Not.EqualTo("Yapma"));
+        foreach (var name in new[] { "Hint", "StartText" })
             Assert.That(Part<TextBlock>(name).Text.IndexOfAny(onlyTurkish.ToCharArray()), Is.EqualTo(-1), name);
     }
 
@@ -142,9 +149,49 @@ public class BarWindowTests
         _bar.ShowWorking(true);
         Assert.That(Part<Button>("StopButton").Visibility, Is.EqualTo(Visibility.Visible));
         _bar.ShowResult(new RunResult(Ending.Finished, "Maçı kazandım.", 12, 0.05, TimeSpan.FromSeconds(83)));
+        Pump(400);
         Assert.That(Part<StackPanel>("StatusPanel").Visibility, Is.EqualTo(Visibility.Collapsed));
         Assert.That(Part<System.Windows.Shapes.Path>("Dot").ToolTip, Is.EqualTo("Maçı kazandım.\n12. adım  ·  1:23  ·  0,050 dolar"));
         Assert.That(Part<TextBox>("Goal").Visibility, Is.EqualTo(Visibility.Visible));
         Assert.That(Part<Button>("StopButton").Visibility, Is.EqualTo(Visibility.Collapsed));
+    }
+
+    [Test]
+    public void MainButton_SpeaksWhenEmpty_AndStartsWhenWritten()
+    {
+        Assert.That(Part<TextBlock>("StartText").Text, Is.EqualTo("Konuş"));
+        Part<TextBox>("Goal").Text = "Lichess aç";
+        Assert.That(Part<TextBlock>("StartText").Text, Is.EqualTo("Başlat"));
+        Assert.That(Part<Button>("MicButton").Visibility, Is.EqualTo(Visibility.Visible));
+    }
+
+    [Test]
+    public void OnlyTheLastThreeSteps_AreShown()
+    {
+        _bar.ShowWorking(true, "iş");
+        foreach (var step in new[] { "1", "2", "2", "3", "4" }) _bar.AddStep(step);
+        Assert.That(Part<StackPanel>("Steps").Children.OfType<TextBlock>().Select(t => t.Text), Is.EqualTo(new[] { "2", "3", "4" }));
+    }
+
+    [Test]
+    public void Settings_OpenInBothLanguages_AndMarkTheChosenModel()
+    {
+        foreach (var language in new[] { Texts.English, Texts.Turkish })
+        {
+            Texts.Language = language;
+            var window = new SettingsWindow(new AppSettings(), _ => true) { ShowActivated = false };
+            window.Show();
+            var cards = ((System.Windows.Controls.Primitives.UniformGrid)window.FindName("Cards")).Children.OfType<RadioButton>().ToList();
+            Assert.That(cards.Single(c => c.IsChecked == true).Tag, Is.EqualTo(new AppSettings().Model));
+            var folder = Environment.GetEnvironmentVariable("TOUCHDOWN_PICTURES");
+            foreach (var section in new[] { "General", "Model", "Speech", "Privacy" })
+            {
+                ((RadioButton)window.FindName(section + "Section")).IsChecked = true;
+                Pump(60);
+                Assert.That(((StackPanel)window.FindName(section + "Panel")).Visibility, Is.EqualTo(Visibility.Visible));
+                if (!string.IsNullOrEmpty(folder)) Save((FrameworkElement)window.Content, Path.Combine(folder, $"settings-{section}-{language}.png"));
+            }
+            window.Close();
+        }
     }
 }

@@ -3,7 +3,7 @@
 <p align="center"><b>Windows bilgisayarına bir iş ver, bittiği kanıtlanana kadar çalışsın.</b></p>
 <p align="center"><a href="README.md">English</a> · Türkçe</p>
 
-<p align="center"><img src="screenshots/v0.7.0/bar-tr.png" width="620" alt="Touchdown çubuğu: iş bekliyor, onay soruyor ve çalışıyor"></p>
+<p align="center"><img src="screenshots/v0.9.0/bar-tr.png" width="620" alt="Touchdown çubuğu: iş bekliyor, onay soruyor ve çalışıyor"></p>
 
 Touchdown ekranın üstünde duran küçük bir çubuktur. İşi yazarsın veya söylersin; ekrana bakar, tıklar, yazar ve her adımı süresi ve maliyetiyle gösterir. Kendi [OpenRouter](https://openrouter.ai) anahtarınla ucuz bulut modellerini kullanır.
 
@@ -47,7 +47,7 @@ Gördüğün bir şeyi sor, örneğin "boyutu nereden değiştiririm?". Senin ye
 
 ## Konuşma
 
-**Türkçe veya İngilizce** konuşabilirsin; mikrofonun yanındaki TR/EN düğmesi dili değiştirir. Ses bu bilgisayarda yazıya çevrilir, saklanmaz ve gönderilmez; modele yalnız çıkan yazı gider. Her dilin konuşma modeli (68 MB) ilk kullanımda iner.
+**Türkçe veya İngilizce** konuşabilirsin; çubuktaki TR/EN düğmesi dili değiştirir. Ses bu bilgisayarda yazıya çevrilir, saklanmaz ve gönderilmez; modele yalnız çıkan yazı gider. Her dilin konuşma modeli (68 MB) ilk kullanımda iner.
 
 Türkçe: **Powered by mihu** ([turkish-stt-66m-v2](https://huggingface.co/mihuai/turkish-stt-66m-v2), mihu Community License). İngilizce: Banafo'nun [Kroko ASR](https://huggingface.co/Banafo/Kroko-ASR) topluluk modeli (CC BY-SA). Modeller bu depoda bulunmaz.
 

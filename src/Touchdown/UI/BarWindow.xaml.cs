@@ -25,7 +25,7 @@ public partial class BarWindow : Window, IUserSurface
     private CancellationTokenSource? _running;
     private TaskCompletionSource<bool>? _question;
     private Progress _progress = new(Phase.Thinking, 0, 0);
-    private bool _closeWhenStopped;
+    private bool _closeWhenStopped, _working, _settingsOpen;
     private readonly VoiceInput _voice = new();
     private Listening? _listening;
     private TaskRunner? _runner;
@@ -60,37 +60,37 @@ public partial class BarWindow : Window, IUserSurface
 
     internal void ShowTexts()
     {
-        void Name(FrameworkElement part, string text, bool tip = true)
-        {
-            System.Windows.Automation.AutomationProperties.SetName(part, text);
-            if (tip) part.ToolTip = text;
-        }
-        Name(CloseButton, T("Kapat", "Close"));
-        Name(MinimizeButton, T("Küçült", "Minimize"));
-        Name(SettingsButton, T("Ayarlar", "Settings"));
-        Name(MicButton, T("Konuş", "Speak"));
+        Label(MenuButton, T("Menü", "Menu"));
+        SettingsItem.Header = T("Ayarlar", "Settings");
+        MinimizeItem.Header = T("Küçült", "Minimize");
+        CloseItem.Header = T("Kapat", "Close");
         SpeechButton.Content = Speech.Language.ToUpperInvariant();
-        Name(SpeechButton, Speech == SpeechModel.Turkish ? T("Türkçe dinliyorum; İngilizce için tıkla", "I listen in Turkish; click for English") : T("İngilizce dinliyorum; Türkçe için tıkla", "I listen in English; click for Turkish"));
-        Name(Goal, T("Yapılacak iş", "Task"), false);
-        Name(KeyBox, T("OpenRouter anahtarı", "OpenRouter key"), false);
-        Name(BudgetBox, T("İş başına en fazla dolar", "Most dollars per task"), false);
-        StartButton.Content = T("Başlat", "Start");
+        Label(SpeechButton, Speech == SpeechModel.Turkish ? T("Türkçe dinliyorum; İngilizce için tıkla", "I listen in Turkish; click for English") : T("İngilizce dinliyorum; Türkçe için tıkla", "I listen in English; click for Turkish"));
+        System.Windows.Automation.AutomationProperties.SetName(Goal, T("Yapılacak iş", "Task"));
         StopButton.Content = T("Durdur", "Stop");
         StopButton.ToolTip = T("Esc'ye iki kez basmak da durdurur", "Pressing Esc twice also stops");
         Hint.Text = IdleHint;
-        QuestionTitle.Text = T("Onayın gerekiyor", "Your approval is needed");
         RefuseButton.Content = T("Yapma", "Don't");
         AllowButton.Content = T("İzin ver", "Allow");
-        LanguageLabel.Text = T("Dil", "Language");
-        BudgetLabel.Text = T("İş başına en fazla (dolar)", "Most per task (dollars)");
-        ShortcutLabel.Text = T("Kısayol (çubuğu açar ve dinlemeye başlar)", "Shortcut (opens the bar and starts listening)");
-        OwnShortcut.Content = T("Ctrl+Alt+Boşluk", "Ctrl+Alt+Space");
-        SkydiveShortcut.Content = T("Ctrl+Shift+Boşluk (Skydive ile aynı)", "Ctrl+Shift+Space (same as Skydive)");
-        PicturesBox.Content = T("Her adımın ekran görüntüsünü bu bilgisayarda sakla", "Keep a screenshot of every step on this PC");
-        SaveButton.Content = T("Kaydet", "Save");
-        PrivacyText.Text = T(
-            "Çalışırken ana ekranının görüntüsü OpenRouter üzerinden modele gider. Sesin bu bilgisayarda yazıya çevrilir ve saklanmaz. Konuşma tanıma: ",
-            "While working, pictures of your main screen go to the model through OpenRouter. Speech is turned into text on this PC and not kept. Speech recognition: ") + $"{SpeechModel.Turkish.Credit}, {SpeechModel.English.Credit}";
+        ShowButtons();
+    }
+
+    private static void Label(FrameworkElement part, string text)
+    {
+        System.Windows.Automation.AutomationProperties.SetName(part, text);
+        part.ToolTip = text;
+    }
+
+    /// <summary>The main button does the next sensible thing: speak, finish speaking, or start what is written.</summary>
+    private void ShowButtons()
+    {
+        bool listening = _listening is not null, empty = Goal.Text.Trim().Length == 0;
+        Label(StartButton, StartText.Text = listening ? T("Bitir", "Finish") : empty ? T("Konuş", "Speak") : T("Başlat", "Start"));
+        StartIcon.Visibility = !listening && empty ? Visibility.Visible : Visibility.Collapsed;
+        MicButton.Visibility = _working || (!listening && !empty) ? Visibility.Visible : Visibility.Collapsed;
+        Wave.Visibility = listening ? Visibility.Visible : Visibility.Collapsed;
+        SpeechButton.Visibility = _working || listening ? Visibility.Collapsed : Visibility.Visible;
+        Hint.Visibility = !_working && Goal.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private static string IdleHint => T("Ne yapayım?", "What should I do?");
@@ -125,6 +125,7 @@ public partial class BarWindow : Window, IUserSurface
     /// <summary>Opens the bar and listens at once; pressed again it starts what was said. During a task it shows or hides the bar.</summary>
     private async void OnShortcut()
     {
+        if (_settingsOpen) return;
         if (_running is not null) { WindowState = WindowState == WindowState.Minimized ? WindowState.Normal : WindowState.Minimized; return; }
         Open();
         await ToggleListeningAsync();
@@ -181,14 +182,14 @@ public partial class BarWindow : Window, IUserSurface
                 if (_listening != round || round.Done.IsCancellationRequested) return;
                 Goal.Text = Whole(text);
                 Goal.CaretIndex = Goal.Text.Length;
-                Dot.RenderTransform = new ScaleTransform(1 + level * 0.3, 1 + level * 0.3);
+                Wave.Add(level);
             }), round.Done.Token, round.Cancel.Token);
             Goal.Text = Whole(said);
             Goal.CaretIndex = Goal.Text.Length;
-            StatusPanel.Visibility = Visibility.Collapsed;
+            Motion.Reveal(StatusPanel, false);
             if (said.Length == 0) ShowStatus(T("Bir şey duymadım. Mikrofonun açık olduğunu kontrol edip yeniden dene.", "I did not hear anything. Check that the microphone is on and try again."), "");
         }
-        catch (OperationCanceledException) { Goal.Text = before; StatusPanel.Visibility = Visibility.Collapsed; }
+        catch (OperationCanceledException) { Goal.Text = before; Motion.Reveal(StatusPanel, false); }
         catch (HttpRequestException) { ShowStatus(T("Konuşma dosyası indirilemedi. İnternetini kontrol edip yeniden dene.", "The speech file could not be downloaded. Check your connection and try again."), ""); }
         catch (Exception error) { ShowStatus(T("Dinleyemedim: ", "Could not listen: ") + error.Message, ""); }
         finally
@@ -202,12 +203,9 @@ public partial class BarWindow : Window, IUserSurface
     private void ShowListening(bool on)
     {
         Goal.IsReadOnly = on;
-        SpeechButton.IsEnabled = !on;
         Hint.Text = on ? ListeningHint : IdleHint;
-        MicButton.Foreground = on ? (Brush)FindResource("Amber") : Foreground;
-        MicButton.ToolTip = on ? T("Bitir ve başlat", "Finish and start") : T("Konuş", "Speak");
-        SettingsPanel.Visibility = Visibility.Collapsed;
-        Dot.RenderTransform = Transform.Identity;
+        Wave.Clear();
+        ShowButtons();
         SetDot(on ? "#F2B84B" : "#A9A69E", false);
     }
 
@@ -239,7 +237,7 @@ public partial class BarWindow : Window, IUserSurface
     {
         bool on = _following is not null;
         MicButton.Foreground = on ? (Brush)FindResource("Amber") : Foreground;
-        MicButton.ToolTip = on ? T("Dinliyorum; kapatmak için tıkla", "Listening; click to turn off") : T("Çalışırken beni dinle", "Listen while working");
+        Label(MicButton, on ? T("Dinliyorum; kapatmak için tıkla", "Listening; click to turn off") : T("Çalışırken beni dinle", "Listen while working"));
         var stop = Speech == SpeechModel.Turkish ? "dur" : "stop";
         ShowHeard(on ? T($"Dinliyorum: ekleme yapabilir veya \"{stop}\" diyebilirsin.", $"Listening: add something, or say \"{stop}\" to stop.") : "");
     }
@@ -248,6 +246,7 @@ public partial class BarWindow : Window, IUserSurface
     {
         HeardText.Text = text;
         HeardText.Visibility = text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        if (text.Length > 0) Motion.Reveal(StepsPanel, true);
     }
 
     private async Task FollowAsync(Task before, CancellationToken stop)
@@ -291,8 +290,7 @@ public partial class BarWindow : Window, IUserSurface
         _progress = new(Phase.Thinking, 0, 0);
         _clock.Restart();
         _drawings.Clear();
-        ShowWorking(true);
-        ShowStatus(goal, "");
+        ShowWorking(true, goal);
         if (_lastOther != IntPtr.Zero) Native.SetForegroundWindow(_lastOther);
 
         try
@@ -317,7 +315,8 @@ public partial class BarWindow : Window, IUserSurface
             await _followed; // the microphone must be closed before the program may end
             _runner = null;
             _running = null;
-            MicButton.ToolTip = T("Konuş", "Speak");
+            Label(MicButton, T("Konuş", "Speak"));
+            MicButton.Foreground = Foreground;
             stop.Dispose();
             System.Media.SystemSounds.Asterisk.Play();
             if (_closeWhenStopped) Close();
@@ -328,18 +327,33 @@ public partial class BarWindow : Window, IUserSurface
     {
         if (_running is null) return;
         _progress = progress;
-        PhaseText.Text = progress.Phase switch
-        {
-            Phase.Thinking => T("Düşünüyor", "Thinking"),
-            Phase.Acting => T("Yapıyor", "Working"),
-            Phase.Waiting => T("Ekranın değişmesini bekliyor", "Waiting for the screen"),
-            _ => T("Bitti mi diye kontrol ediyor", "Checking whether it is finished")
-        };
-        if (!string.IsNullOrWhiteSpace(progress.Text)) StatusText.Text = progress.Text;
+        AddStep(progress.Text);
         ShowFacts();
     }
 
-    private void ShowFacts() => Facts.Text = FactLine(_progress.Turn, _clock.Elapsed, _progress.Cost);
+    /// <summary>The newest step is bright, the two before it are dim.</summary>
+    internal void AddStep(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text) || (Steps.Children.Count > 0 && ((TextBlock)Steps.Children[^1]).Text == text)) return;
+        foreach (TextBlock older in Steps.Children) older.Foreground = (Brush)FindResource("Quiet");
+        Steps.Children.Add(new TextBlock { Text = text, ToolTip = text, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(0, 1, 0, 2), Foreground = Foreground });
+        if (Steps.Children.Count > 3) Steps.Children.RemoveAt(0);
+        Motion.Reveal(StepsPanel, true);
+    }
+
+    private string PhaseName =>
+        _running is { IsCancellationRequested: true } ? T("Duruyor", "Stopping")
+        : _question is not null ? T("Seni bekliyor", "Waiting for you")
+        : _progress.Turn == 0 ? T("Ekrana bakıyor", "Looking at the screen")
+        : _progress.Phase switch
+        {
+            Phase.Thinking => T("Düşünüyor", "Thinking"),
+            Phase.Acting => T("Yapıyor", "Working"),
+            Phase.Waiting => T("Ekranı bekliyor", "Waiting for the screen"),
+            _ => T("Kontrol ediyor", "Checking")
+        };
+
+    private void ShowFacts() => Facts.Text = $"{PhaseName}  ·  {FactLine(_progress.Turn, _clock.Elapsed, _progress.Cost)}";
 
     private static string FactLine(int turn, TimeSpan time, double cost) =>
         T(string.Create(Culture, $"{turn}. adım  ·  {(int)time.TotalMinutes}:{time.Seconds:00}  ·  {cost:0.000} dolar"),
@@ -360,7 +374,7 @@ public partial class BarWindow : Window, IUserSurface
         ShowEnd(title, result.Message, color, facts);
         if (result.Ending is not (Ending.Finished or Ending.Stopped)) return;
         // Good news needs no place in the bar: it hangs below it as a bubble for a while and stays in the logo's tooltip.
-        StatusPanel.Visibility = Visibility.Collapsed;
+        Motion.Reveal(StatusPanel, false);
         Dot.ToolTip = $"{result.Message}\n{facts}";
         if (result.Ending == Ending.Finished && !_drawings.IsVisible && result.Message.Length > 0 && Native.GetWindowRect(_handle, out var bar))
         {
@@ -380,15 +394,21 @@ public partial class BarWindow : Window, IUserSurface
         Goal.Clear();
     }
 
-    internal void ShowWorking(bool working)
+    internal void ShowWorking(bool working, string goal = "")
     {
+        _working = working;
         // While working the bar never takes the keyboard, so typed text goes to the program in front.
         Native.SetExtendedStyle(_handle, Native.NoActivate, working);
-        Goal.Visibility = StartButton.Visibility = SettingsButton.Visibility = SpeechButton.Visibility = working ? Visibility.Collapsed : Visibility.Visible;
-        PhaseText.Visibility = StopButton.Visibility = working ? Visibility.Visible : Visibility.Collapsed;
-        PhaseText.Text = T("Ekrana bakıyor", "Looking at the screen");
-        SettingsPanel.Visibility = QuestionPanel.Visibility = Visibility.Collapsed;
-        ShowHint();
+        Goal.Visibility = StartButton.Visibility = working ? Visibility.Collapsed : Visibility.Visible;
+        WorkText.Visibility = StopButton.Visibility = working ? Visibility.Visible : Visibility.Collapsed;
+        SettingsItem.IsEnabled = !working;
+        TitleText.Text = string.Join(' ', goal.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+        TitleText.ToolTip = goal;
+        if (working) { Steps.Children.Clear(); ShowFacts(); }
+        Motion.Reveal(StatusPanel, false);
+        Motion.Reveal(QuestionPanel, false);
+        Motion.Reveal(StepsPanel, false);
+        ShowButtons();
         ShowFollowing();
         if (!working) ShowHeard("");
         SetDot("#F2B84B", working);
@@ -397,8 +417,9 @@ public partial class BarWindow : Window, IUserSurface
     private void ShowStatus(string text, string facts)
     {
         StatusText.Text = text;
-        Facts.Text = facts;
-        StatusPanel.Visibility = Visibility.Visible;
+        Note.Text = facts;
+        Note.Visibility = facts.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        Motion.Reveal(StatusPanel, true);
     }
 
     private void SetDot(string color, bool pulsing)
@@ -418,13 +439,16 @@ public partial class BarWindow : Window, IUserSurface
         {
             _question = answer;
             WindowState = WindowState.Normal;
-            QuestionText.Text = question;
-            QuestionPanel.Visibility = Visibility.Visible;
-            PhaseText.Text = T("Seni bekliyor", "Waiting for you");
+            // The first line is the question, the rest explains it.
+            var lines = question.Split('\n', 2);
+            QuestionTitle.Text = lines[0];
+            QuestionText.Text = lines.Length > 1 ? lines[1] : "";
+            Motion.Reveal(QuestionPanel, true);
+            ShowFacts();
             System.Media.SystemSounds.Exclamation.Play();
         });
         try { return await answer.Task.WaitAsync(ct); }
-        finally { await Dispatcher.InvokeAsync(() => { _question = null; QuestionPanel.Visibility = Visibility.Collapsed; }); }
+        finally { await Dispatcher.InvokeAsync(() => { _question = null; Motion.Reveal(QuestionPanel, false); }); }
     }
 
     public IDisposable StepAside()
@@ -444,65 +468,20 @@ public partial class BarWindow : Window, IUserSurface
 
     private void OpenSettings(string problem = "")
     {
-        KeyLabel.Text = KeyStore.Load() is null ? T("OpenRouter anahtarı", "OpenRouter key") : T("OpenRouter anahtarı (kayıtlı; değiştirmek için yenisini yapıştır)", "OpenRouter key (saved; paste a new one to change it)");
-        KeyBox.Clear();
-        ModelBox.Text = _settings.Model;
-        BudgetBox.Text = _settings.Budget.ToString("0.00", Culture);
-        PicturesBox.IsChecked = _settings.KeepPictures;
-        TurkishChoice.IsChecked = Texts.Language == Texts.Turkish;
-        EnglishChoice.IsChecked = !TurkishChoice.IsChecked;
-        SkydiveShortcut.IsChecked = _settings.Shortcut == AppSettings.SkydiveShortcut;
-        OwnShortcut.IsChecked = !SkydiveShortcut.IsChecked;
-        ShowSettingsError(problem);
-        StatusPanel.Visibility = Visibility.Collapsed;
-        SettingsPanel.Visibility = Visibility.Visible;
-        KeyBox.Focus();
-    }
-
-    private void ShowSettingsError(string text)
-    {
-        SettingsError.Text = text;
-        SettingsError.Visibility = text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
-    }
-
-    private void OnSaveSettings(object sender, RoutedEventArgs e)
-    {
-        var key = KeyBox.Password.Trim();
-        if (key.Length > 0 && !KeyStore.LooksRight(key)) { ShowSettingsError(T("Bu bir OpenRouter anahtarına benzemiyor; sk-or- ile başlamalı.", "This does not look like an OpenRouter key; it should start with sk-or-.")); return; }
-        if (!double.TryParse(BudgetBox.Text.Replace(',', '.'), NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var budget) || budget is <= 0 or > 20)
-        { ShowSettingsError(T("Dolar sınırı 0 ile 20 arasında bir sayı olmalı, örneğin 0,50.", "The dollar limit must be a number between 0 and 20, for example 0.50.")); return; }
-        if (!ModelBox.Text.Contains('/')) { ShowSettingsError(T("Model adı anthropic/claude-haiku-5.5 biçiminde olmalı.", "The model name must look like anthropic/claude-haiku-5.5.")); return; }
-
-        var shortcut = SkydiveShortcut.IsChecked == true ? AppSettings.SkydiveShortcut : AppSettings.OwnShortcut;
-        if (!SetShortcut(shortcut))
-        {
-            SetShortcut(_settings.Shortcut);
-            ShowSettingsError(T("Bu kısayolu şu an başka bir program kullanıyor. Skydive açıksa önce onu kapat ya da diğer kısayolu seç.", "Another program uses this shortcut right now. Close Skydive first if it is open, or choose the other shortcut."));
-            return;
-        }
-
-        try
-        {
-            if (key.Length > 0) KeyStore.Save(key);
-            _settings = _settings with { Model = ModelBox.Text.Trim(), Budget = budget, KeepPictures = PicturesBox.IsChecked == true, Shortcut = shortcut, Language = TurkishChoice.IsChecked == true ? Texts.Turkish : Texts.English };
-            _settings.Save();
-        }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { ShowSettingsError(T("Kaydedilemedi: ", "Could not save: ") + error.Message); return; }
-        KeyBox.Clear();
+        if (_settingsOpen) return;
+        _settingsOpen = true;
+        Motion.Reveal(StatusPanel, false);
+        var window = new SettingsWindow(_settings, SetShortcut, problem) { Owner = this };
+        window.Left = Left + (ActualWidth - window.Width) / 2;
+        window.Top = Top + ActualHeight + 10;
+        bool saved = window.ShowDialog() == true;
+        _settingsOpen = false;
+        if (!saved) return;
+        _settings = window.Result;
         Texts.Language = _settings.Language!;
         ShowTexts();
-        SettingsPanel.Visibility = Visibility.Collapsed;
         Goal.Focus();
     }
-
-    private void OnSettings(object sender, RoutedEventArgs e)
-    {
-        _listening?.Cancel.Cancel();
-        if (SettingsPanel.Visibility == Visibility.Visible) SettingsPanel.Visibility = Visibility.Collapsed;
-        else OpenSettings();
-    }
-
-    private void OnPickModel(object sender, RoutedEventArgs e) => ModelBox.Text = (string)((Button)sender).Tag;
 
     // ---- buttons ----
 
@@ -514,7 +493,24 @@ public partial class BarWindow : Window, IUserSurface
         catch (Exception error) when (error is IOException or UnauthorizedAccessException) { ShowStatus(T("Kaydedilemedi: ", "Could not save: ") + error.Message, ""); }
     }
 
-    private async void OnStart(object sender, RoutedEventArgs e) => await StartAsync();
+    private async void OnStart(object sender, RoutedEventArgs e)
+    {
+        Goal.Focus();
+        if (_listening is not null || Goal.Text.Trim().Length == 0) await ToggleListeningAsync();
+        else await StartAsync();
+    }
+
+    private void OnMenu(object sender, RoutedEventArgs e)
+    {
+        MenuButton.ContextMenu!.PlacementTarget = MenuButton;
+        MenuButton.ContextMenu.IsOpen = true;
+    }
+
+    private void OnSettings(object sender, RoutedEventArgs e)
+    {
+        _listening?.Cancel.Cancel();
+        OpenSettings();
+    }
 
     private async void OnGoalKey(object sender, KeyEventArgs e)
     {
@@ -533,11 +529,9 @@ public partial class BarWindow : Window, IUserSurface
         await ToggleListeningAsync();
     }
 
-    private void OnGoalChanged(object sender, TextChangedEventArgs e) => ShowHint();
+    private void OnGoalChanged(object sender, TextChangedEventArgs e) => ShowButtons();
 
-    private void ShowHint() => Hint.Visibility = Goal.Text.Length == 0 && Goal.Visibility == Visibility.Visible ? Visibility.Visible : Visibility.Collapsed;
-
-    private void OnStop(object sender, RoutedEventArgs e) { PhaseText.Text = T("Duruyor", "Stopping"); _running?.Cancel(); }
+    private void OnStop(object sender, RoutedEventArgs e) { _running?.Cancel(); ShowFacts(); }
     private void OnAllow(object sender, RoutedEventArgs e) => _question?.TrySetResult(true);
     private void OnRefuse(object sender, RoutedEventArgs e) => _question?.TrySetResult(false);
     private void OnMinimize(object sender, RoutedEventArgs e) => WindowState = WindowState.Minimized;

@@ -9,7 +9,7 @@
 </p>
 <p align="center">English · <a href="README.tr.md">Türkçe</a></p>
 
-<p align="center"><img src="screenshots/v0.7.0/bar-en.png" width="620" alt="The Touchdown bar: ready for a task, asking for approval, and working"></p>
+<p align="center"><img src="screenshots/v0.9.0/bar-en.png" width="620" alt="The Touchdown bar: ready for a task, asking for approval, and working"></p>
 
 Touchdown is a small bar at the top of your screen. Type or say a task; it looks at the screen, clicks and types, and shows every step with its time and cost. It uses inexpensive cloud models through your own [OpenRouter](https://openrouter.ai) key.
 
@@ -36,7 +36,7 @@ cd touchdown
 dotnet run --project src/Touchdown -c Release
 ```
 
-Open settings (gear), paste your key, choose the language, and give it a task.
+Open the menu (…) → Settings → Model, paste your key, choose the language, and give it a task.
 
 | | |
 |---|---|
@@ -55,7 +55,7 @@ Ask about what you see, such as "where do I change the size?", and it answers on
 
 ## Speech
 
-Speak **Turkish or English**; the TR/EN button beside the microphone switches. Speech recognition runs on your PC: sound is not saved and not sent anywhere, only the resulting text goes to the model as your task. The speech model of a language (68 MB) is downloaded the first time you use it.
+Speak **Turkish or English**; the TR/EN button on the bar switches. Speech recognition runs on your PC: sound is not saved and not sent anywhere, only the resulting text goes to the model as your task. The speech model of a language (68 MB) is downloaded the first time you use it.
 
 Turkish: **Powered by mihu** ([turkish-stt-66m-v2](https://huggingface.co/mihuai/turkish-stt-66m-v2), mihu Community License). English: [Kroko ASR](https://huggingface.co/Banafo/Kroko-ASR) community model by Banafo (CC BY-SA). The models are not part of this repository.
 

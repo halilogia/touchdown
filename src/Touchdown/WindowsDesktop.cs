@@ -183,7 +183,7 @@ public sealed class WindowsDesktop(IUserSurface user) : IDesktop
             using (user.StepAside())
                 name = await ElementReader.NameAtAsync(px, py, ct) is { Length: > 0 } found ? found : listed;
             bool risky = action.Risky || (action.Op != "right_click" && (SafetyRules.IsRiskyButton(name) || SafetyRules.IsRiskyButton(listed)));
-            if (risky && !await user.AskAsync(T("Şuna tıklansın mı?", "Click this?") + $"\n{(string.IsNullOrEmpty(name) ? T("(adı okunamayan düğme)", "(button without a readable name)") : name)}\n{T("Pencere", "Window")}: {view.Window}", ct)) return Refused;
+            if (risky && !await user.AskAsync((string.IsNullOrEmpty(name) ? T("Adı okunamayan bu düğmeye tıklansın mı?", "Click this button without a readable name?") : T($"\"{name}\" düğmesine tıklansın mı?", $"Click \"{name}\"?")) + $"\n{T("Pencere", "Window")}: {view.Window}", ct)) return Refused;
         }
 
         user.PointAt(px, py);
