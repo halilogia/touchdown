@@ -182,7 +182,7 @@ public class TaskRunnerTests
     public async Task StepForAnOldPosition_IsNotDone()
     {
         // The second chess trial: the opponent moved while the model was thinking, and three moves were played on the old board.
-        var move = Turn("continue", Click) with { WaitForChange = true, WaitForReply = true, WaitRegion = new Region(0, 0, 50, 50) };
+        var move = Turn("continue", Click) with { WaitForChange = true, WaitRegion = new Region(0, 0, 50, 50) };
         var desktop = new FakeDesktop { Changed = true };
         var model = new FakeModel([move, move, move, Turn("finished")], true);
         var result = await new TaskRunner(model, desktop, new NoLog(), new Limits(), _ => { }).RunAsync("maç", default);
@@ -230,7 +230,7 @@ public class TaskRunnerTests
     public void ToolCall_IsRead()
     {
         using var json = JsonDocument.Parse("""
-            {"choices":[{"message":{"tool_calls":[{"function":{"name":"act","arguments":"{\"observation\":\"o\",\"notes\":\"n\",\"actions\":[{\"op\":\"click\",\"id\":3}],\"status\":\"continue\",\"wait\":\"reply\"}"}}]}}]}
+            {"choices":[{"message":{"tool_calls":[{"function":{"name":"act","arguments":"{\"observation\":\"o\",\"notes\":\"n\",\"actions\":[{\"op\":\"click\",\"id\":3}],\"status\":\"continue\",\"wait\":\"other_side\"}"}}]}}]}
             """);
         using var arguments = JsonDocument.Parse(PlanReader.ToolArguments(json.RootElement)!);
         var plan = PlanReader.ReadPlan(arguments.RootElement);

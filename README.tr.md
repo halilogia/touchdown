@@ -41,9 +41,9 @@ Kısayol ayarlardan Ctrl+Shift+Boşluk yapılabilir.
 
 ## Ekranda cevap
 
-Gördüğün bir şeyi sor, örneğin "boyutu nereden değiştiririm?". Senin yerine tıklamak yerine ekranın üstüne baloncuk, ok, çerçeve ve kısa yazıyla cevap verir. Çizimler dururken çalışmaya devam edebilirsin. **Esc** siler; silmezsen bir dakika sonra veya yeni işte kaybolur.
+Gördüğün bir şeyi sor, örneğin "boyutu nereden değiştiririm?". Senin yerine tıklamak yerine ekranın üstüne baloncuk, ok ve çerçeveyle cevap verir. Çizimler dururken çalışmaya devam edebilirsin. **Esc** siler; silmezsen okuyacak kadar durup kendiliğinden kaybolur (8-30 saniye).
 
-<p align="center"><img src="screenshots/v0.5.0/drawing-tr.png" width="620" alt="Boş sayfada örnek çizimler: yazı, çerçeveli alan, ok ve baloncuk"></p>
+<p align="center"><img src="screenshots/v0.6.1/drawing-tr.png" width="620" alt="Boş sayfada örnek çizimler: çerçeveli alan, ok ve baloncuk"></p>
 
 ## Konuşma
 

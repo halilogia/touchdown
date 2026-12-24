@@ -10,7 +10,7 @@ using System.Windows.Threading;
 namespace Touchdown.UI;
 
 /// <summary>
-/// Writing, bubbles, arrows and frames over the main screen, to explain something to the user. It takes no clicks and
+/// Bubbles, arrows and frames over the main screen, to explain something to the user. It takes no clicks and
 /// is left out of screenshots, so it never hides anything from the model.
 /// </summary>
 internal sealed class DrawingLayer : Window
@@ -20,7 +20,8 @@ internal sealed class DrawingLayer : Window
 
     private readonly Canvas _canvas = new();
     private readonly List<Rect> _taken = [];
-    private readonly DispatcherTimer _forget = new() { Interval = TimeSpan.FromSeconds(60) };
+    private readonly DispatcherTimer _forget = new();
+    private int _letters;
     private IntPtr _handle;
 
     public DrawingLayer()
@@ -50,6 +51,7 @@ internal sealed class DrawingLayer : Window
         _forget.Stop();
         _canvas.Children.Clear();
         _taken.Clear();
+        _letters = 0;
         if (IsVisible) Hide();
     }
 
@@ -62,15 +64,19 @@ internal sealed class DrawingLayer : Window
         double scale = VisualTreeHelper.GetDpi(this).DpiScaleX;
         Add(drawing with { X = drawing.X / scale, Y = drawing.Y / scale, X2 = drawing.X2 / scale, Y2 = drawing.Y2 / scale },
             new Size(screen.Width / scale, screen.Height / scale));
+        _letters += drawing.Text.Length;
         _forget.Stop();
+        _forget.Interval = ReadingTime(_letters);
         _forget.Start();
     }
+
+    /// <summary>Long enough to notice and read everything that is shown, then it goes away by itself.</summary>
+    internal static TimeSpan ReadingTime(int letters) => TimeSpan.FromSeconds(Math.Clamp(6 + letters / 12.0, 8, 30));
 
     internal void Add(Drawing d, Size screen)
     {
         switch (d.Kind)
         {
-            case "write": Put(Words(d.Text, 24, FontWeights.SemiBold, Amber, 560), new Point(d.X, d.Y), screen); break;
             case "bubble": Bubble(d, screen); break;
             case "arrow": Arrow(d, screen); break;
             case "box": Box(d, screen); break;
@@ -79,11 +85,7 @@ internal sealed class DrawingLayer : Window
 
     private void Bubble(Drawing d, Size screen)
     {
-        var body = new Border
-        {
-            Background = Paper, BorderBrush = Amber, BorderThickness = new Thickness(2), CornerRadius = new CornerRadius(14), Padding = new Thickness(14, 10, 14, 11),
-            Child = Words(d.Text, 16, FontWeights.Normal, Ink, BubbleWidth, shadow: false), Effect = Shadow()
-        };
+        var body = Words(d.Text);
         body.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
         var target = new Point(d.X, d.Y);
         var place = PlaceBubble(target, body.DesiredSize, screen, _taken);
@@ -129,7 +131,7 @@ internal sealed class DrawingLayer : Window
         Show(new Line { X1 = from.X, Y1 = from.Y, X2 = neck.X, Y2 = neck.Y, Stroke = Amber, StrokeThickness = 5, StrokeStartLineCap = PenLineCap.Round, Effect = Shadow() });
         Show(new Polygon { Points = [to, neck + across * 12, neck - across * 12], Fill = Amber });
         if (d.Text.Length == 0) return;
-        var words = Words(d.Text, 18, FontWeights.SemiBold, Amber, 300);
+        var words = Words(d.Text);
         words.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
         // The words sit behind the arrow's tail.
         Put(words, new Point(from.X - words.DesiredSize.Width / 2 - along.X * (words.DesiredSize.Width / 2 + 10), from.Y - words.DesiredSize.Height / 2 - along.Y * (words.DesiredSize.Height / 2 + 10)), screen);
@@ -143,7 +145,7 @@ internal sealed class DrawingLayer : Window
         Canvas.SetTop(shape, frame.Y);
         Show(shape);
         if (d.Text.Length == 0) return;
-        var words = Words(d.Text, 18, FontWeights.SemiBold, Amber, 400);
+        var words = Words(d.Text);
         words.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
         double above = frame.Y - words.DesiredSize.Height - 6;
         Put(words, new Point(frame.X, above >= Edge ? above : frame.Bottom + 6), screen);
@@ -152,11 +154,28 @@ internal sealed class DrawingLayer : Window
     private void Put(FrameworkElement words, Point at, Size screen)
     {
         words.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
-        var place = Inside(new Rect(at, words.DesiredSize), screen);
+        var place = Free(Inside(new Rect(at, words.DesiredSize), screen), screen, _taken);
         Canvas.SetLeft(words, place.X);
         Canvas.SetTop(words, place.Y);
         Show(words);
         _taken.Add(place);
+    }
+
+    /// <summary>Moves a text down, or up at the bottom of the screen, until it covers no other text.</summary>
+    internal static Rect Free(Rect wanted, Size screen, IReadOnlyList<Rect> taken)
+    {
+        foreach (int way in new[] { 1, -1 })
+        {
+            var place = wanted;
+            for (int tries = 0; tries <= taken.Count; tries++)
+            {
+                var hit = taken.FirstOrDefault(t => t.IntersectsWith(place), Rect.Empty);
+                if (hit.IsEmpty) return place;
+                place.Y = way > 0 ? hit.Bottom + 6 : hit.Top - place.Height - 6;
+                if (place.Top < Edge || place.Bottom > screen.Height - Edge) break;
+            }
+        }
+        return wanted;
     }
 
     private void Show(UIElement part)
@@ -165,12 +184,12 @@ internal sealed class DrawingLayer : Window
         _canvas.Children.Add(part);
     }
 
-    // Writing without a bubble gets a dark plate, because the page behind it may be any colour.
-    private static FrameworkElement Words(string text, double size, FontWeight weight, Brush color, double width, bool shadow = true)
+    /// <summary>Every text looks the same: a dark bubble, because the page behind it may be any colour.</summary>
+    private static Border Words(string text) => new()
     {
-        var words = new TextBlock { Text = text, FontSize = size, FontWeight = weight, Foreground = color, MaxWidth = width, TextWrapping = TextWrapping.Wrap };
-        return shadow ? new Border { Background = Paper, CornerRadius = new CornerRadius(8), Padding = new Thickness(10, 4, 10, 5), Child = words } : words;
-    }
+        Background = Paper, BorderBrush = Amber, BorderThickness = new Thickness(2), CornerRadius = new CornerRadius(14), Padding = new Thickness(14, 9, 14, 10), Effect = Shadow(),
+        Child = new TextBlock { Text = text, FontSize = 16, Foreground = Ink, MaxWidth = BubbleWidth, TextWrapping = TextWrapping.Wrap }
+    };
 
     private static DropShadowEffect Shadow() => new() { BlurRadius = 8, ShadowDepth = 1, Opacity = 0.6 };
     private static Brush Frozen(byte a, byte r, byte g, byte b) { var brush = new SolidColorBrush(Color.FromArgb(a, r, g, b)); brush.Freeze(); return brush; }

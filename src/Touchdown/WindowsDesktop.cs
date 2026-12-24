@@ -77,12 +77,6 @@ public sealed class WindowsDesktop(IUserSurface user) : IDesktop
 
     public async Task<ActionResult> RunAsync(AgentAction action, ScreenView view, CancellationToken ct)
     {
-        // Drawings explain the screen they were made for; the next step may change it.
-        if (_drawnOn is not null && _drawnOn != view)
-        {
-            user.ClearDrawings();
-            _drawnOn = null;
-        }
         if (Drawing.IsKind(action.Op)) return Draw(action, view);
         if (action.Op == "pause")
         {
@@ -119,8 +113,10 @@ public sealed class WindowsDesktop(IUserSurface user) : IDesktop
         bool Outside(double px, double py) => px < 0 || py < 0 || px > view.Width || py > view.Height;
         if (Outside(x, y) || (action.Op is "arrow" or "box" && Outside(x2, y2))) return new(false, "the point is outside the screenshot");
         var text = (action.Text ?? "").Trim();
-        if (text.Length == 0 && action.Op is ("write" or "bubble")) return new(false, "text is empty");
+        if (text.Length == 0 && action.Op == "bubble") return new(false, "text is empty");
         double back = (double)Bounds.Width / view.Width;
+        // New drawings replace those of an earlier turn. Otherwise they stay for their reading time, also while the work goes on.
+        if (_drawnOn != view) user.ClearDrawings();
         _drawnOn = view;
         user.Draw(new Drawing(action.Op, x * back, y * back, x2 * back, y2 * back, text.Length > 600 ? text[..600] + "…" : text));
         return new(true, "");

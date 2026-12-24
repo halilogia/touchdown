@@ -49,9 +49,9 @@ The shortcut can be changed to Ctrl+Shift+Space in settings.
 
 ## Answers on the screen
 
-Ask about what you see, such as "where do I change the size?", and it answers on the screen itself with bubbles, arrows, frames and short texts instead of clicking for you. You can keep working under the drawings. **Esc** removes them; otherwise they go away after a minute or with the next task.
+Ask about what you see, such as "where do I change the size?", and it answers on the screen itself with bubbles, arrows and frames instead of clicking for you. You can keep working under the drawings. **Esc** removes them; otherwise they go away by themselves once there was time to read them (8 to 30 seconds).
 
-<p align="center"><img src="screenshots/v0.5.0/drawing-en.png" width="620" alt="Example drawings on an empty page: a text, a framed field, an arrow and a bubble"></p>
+<p align="center"><img src="screenshots/v0.6.1/drawing-en.png" width="620" alt="Example drawings on an empty page: a framed field, an arrow and a bubble"></p>
 
 ## Speech
 

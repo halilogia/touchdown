@@ -35,6 +35,28 @@ public class DrawingTests
         Assert.That(first.IntersectsWith(second), Is.False);
     }
 
+    [Test]
+    public void Labels_DoNotCoverEachOther()
+    {
+        // The chess answer with four arrows from nearby squares.
+        var taken = new List<Rect>();
+        for (int i = 0; i < 4; i++)
+        {
+            var place = DrawingLayer.Free(new Rect(500, 600 + i * 5, 200, 40), Screen, taken);
+            Assert.That(taken.Any(place.IntersectsWith), Is.False);
+            Assert.That(new Rect(Screen).Contains(place));
+            taken.Add(place);
+        }
+    }
+
+    [Test]
+    public void Drawings_StayLongEnoughToRead_ButNotForever()
+    {
+        Assert.That(DrawingLayer.ReadingTime(0).TotalSeconds, Is.EqualTo(8));
+        Assert.That(DrawingLayer.ReadingTime(120).TotalSeconds, Is.EqualTo(16));
+        Assert.That(DrawingLayer.ReadingTime(5000).TotalSeconds, Is.EqualTo(30));
+    }
+
     [Test, NonParallelizable]
     public void Drawings_AreHiddenFromScreenshots_TakeNoClicks_AndCanBeCleared()
     {
@@ -64,7 +86,6 @@ public class DrawingTests
         {
             Texts.Language = language;
             var layer = new DrawingLayer();
-            layer.Add(new Drawing("write", 60, 40, 0, 0, Texts.T("Resmi küçültmek için 2 adım", "2 steps to make the picture smaller")), Screen);
             layer.Add(new Drawing("box", 80, 150, 330, 200, Texts.T("1. Boyut alanı", "1. Size field")), Screen);
             layer.Add(new Drawing("arrow", 640, 330, 340, 178, Texts.T("Buraya 800 yaz", "Type 800 here")), Screen);
             layer.Add(new Drawing("bubble", 980, 560, 0, 0, Texts.T("2. Sonra Kaydet'e bas. Asıl resim değişmez, küçük bir kopya oluşur.", "2. Then press Save. The original stays as it is, a smaller copy is made.")), Screen);

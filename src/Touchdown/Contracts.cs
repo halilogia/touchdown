@@ -5,10 +5,10 @@ public sealed record AgentAction(
     string Op, double X = 0, double Y = 0, double X2 = 0, double Y2 = 0,
     int? Id = null, string? Text = null, int Amount = 0, bool Risky = false);
 
-/// <summary>Something shown over the screen for the user: write, bubble, arrow or box.</summary>
+/// <summary>Something shown over the screen for the user: bubble, arrow or box.</summary>
 public sealed record Drawing(string Kind, double X, double Y, double X2, double Y2, string Text)
 {
-    public static bool IsKind(string op) => op is "write" or "bubble" or "arrow" or "box";
+    public static bool IsKind(string op) => op is "bubble" or "arrow" or "box";
 }
 
 public sealed record Region(double X, double Y, double Width, double Height);

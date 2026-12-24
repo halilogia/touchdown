@@ -13,7 +13,8 @@ public sealed record RunResult(Ending Ending, string Message, int Turns, double 
 public sealed class TaskRunner(IModel model, IDesktop desktop, IRunLog log, Limits limits, Action<Progress> report)
 {
     private const string SaidHeading =
-        "\n\nWHAT THE USER SAID WHILE YOU WORKED (newest last; it changes or adds to the task, and the newest counts most. It was heard by Turkish speech " +
+        "\n\nWHAT THE USER SAID WHILE YOU WORKED (newest last. Each line adds to the task; it replaces something earlier only if the two cannot both be done. " +
+        "A question is answered in passing with a bubble: then status stays `continue` and the unfinished work goes on, such as a game that is still running. It was heard by Turkish speech " +
         "recognition, so read it as the closest sensible request. Ignore it if it clearly was not meant for you, such as talk in the room or a video):";
 
     /// <summary>Added to a spoken task. The model that reads the task corrects it, so no word list is needed.</summary>
@@ -93,7 +94,8 @@ public sealed class TaskRunner(IModel model, IDesktop desktop, IRunLog log, Limi
                     continue;
                 }
                 askedAgain = false;
-                watched = plan.WaitForReply ? plan.WaitRegion ?? watched : null;
+                // Any kind of wait counts: models often ask for the wrong one after a move in a game.
+                watched = plan.WaitForChange ? plan.WaitRegion ?? watched : null;
 
                 var results = new List<string>();
                 bool acted = false, failed = false;
@@ -176,7 +178,7 @@ public sealed class TaskRunner(IModel model, IDesktop desktop, IRunLog log, Limi
 
     private static string Describe(AgentAction a) => a.Op switch
     {
-        "write" or "bubble" or "arrow" or "box" => $"showed the user a {(a.Op == "write" ? "text" : a.Op)} \"{a.Text}\"",
+        "bubble" or "arrow" or "box" => $"showed the user a {a.Op} \"{a.Text}\"",
         "type" => $"type \"{a.Text}\"",
         "key" => $"key {a.Text}",
         "open_url" => $"open_url {a.Text}",
