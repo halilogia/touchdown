@@ -28,7 +28,7 @@ cd touchdown
 dotnet run --project src/Touchdown -c Release
 ```
 
-Dişliden anahtarını yapıştır, dili seç ve bir iş ver.
+Menüden (…) Ayarlar → Model bölümünü aç, anahtarını yapıştır, dili seç ve bir iş ver.
 
 | | |
 |---|---|
