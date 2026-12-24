@@ -8,6 +8,9 @@ internal static class ElementReader
     private const int Most = 120;
     private static Task? _running;
 
+    /// <summary>Why the last reading failed, for the self-check and the log.</summary>
+    public static string LastError { get; private set; } = "";
+
     private static readonly ControlType[] Kinds =
     [
         ControlType.Button, ControlType.Edit, ControlType.Hyperlink, ControlType.CheckBox, ControlType.ComboBox, ControlType.ListItem,
@@ -28,7 +31,7 @@ internal static class ElementReader
 
     private static List<ScreenElement> Read(IntPtr window, int width, int height, double scale)
     {
-        var request = new CacheRequest { AutomationElementMode = AutomationElementMode.None };
+        var request = new CacheRequest();
         request.Add(AutomationElement.NameProperty);
         request.Add(AutomationElement.ControlTypeProperty);
         request.Add(AutomationElement.BoundingRectangleProperty);
@@ -58,7 +61,7 @@ internal static class ElementReader
     {
         // A window that did not answer last time may still be busy: do not pile up requests on it.
         if (_running is { IsCompleted: false }) return null;
-        var task = Task.Run(() => { try { return read(); } catch (Exception) { return null; } }, CancellationToken.None);
+        var task = Task.Run(() => { try { return read(); } catch (Exception e) { LastError = $"{e.GetType().Name}: {e.Message}"; return null; } }, CancellationToken.None);
         _running = task;
         return await Task.WhenAny(task, Task.Delay(ms, ct)) == task ? await task : null;
     }

@@ -27,6 +27,15 @@ if (args.Contains("kontrol"))
     var clock = System.Diagnostics.Stopwatch.StartNew();
     var view = await desktop.LookAsync(CancellationToken.None);
     Console.WriteLine($"Ekran {view.Width}x{view.Height}, {view.Jpeg.Length / 1024} KB, {view.Elements.Count} öğe, {clock.ElapsedMilliseconds} ms");
+    Console.WriteLine($"Öndeki pencere: {Native.ProcessName(Native.GetForegroundWindow())} {ElementReader.LastError}");
+    // Reads names in other open windows too, without touching them.
+    foreach (var process in System.Diagnostics.Process.GetProcesses().Where(p => p.MainWindowHandle != IntPtr.Zero))
+    {
+        clock.Restart();
+        var found = await ElementReader.ReadAsync(process.MainWindowHandle, 100_000, 100_000, 1, CancellationToken.None);
+        Console.WriteLine($"  {process.ProcessName}: {found.Count} öğe, {clock.ElapsedMilliseconds} ms {ElementReader.LastError}");
+        await Task.Delay(1500);
+    }
     return;
 }
 
@@ -76,6 +85,7 @@ while (true)
     finally
     {
         running = null;
+        if (ElementReader.LastError.Length > 0) log.Write("element_error", new { ElementReader.LastError });
         if (minimized) Native.ShowWindow(own, 9);
         System.Media.SystemSounds.Asterisk.Play();
     }
