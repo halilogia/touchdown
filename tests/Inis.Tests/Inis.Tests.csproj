@@ -3,6 +3,7 @@
     <TargetFramework>net9.0-windows10.0.19041.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
+    <UseWPF>true</UseWPF>
     <IsPackable>false</IsPackable>
   </PropertyGroup>
   <ItemGroup>
@@ -11,5 +12,6 @@
     <PackageReference Include="NUnit3TestAdapter" Version="5.0.0" />
     <ProjectReference Include="..\..\src\Inis\Inis.csproj" />
     <Using Include="NUnit.Framework" />
+    <Using Include="System.IO" />
   </ItemGroup>
 </Project>

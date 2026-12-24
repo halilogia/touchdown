@@ -33,6 +33,32 @@ internal static class Native
     [DllImport("user32.dll")] public static extern int GetMessage(out Message message, IntPtr window, uint min, uint max);
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr GetModuleHandle(string? name);
 
+    [StructLayout(LayoutKind.Sequential)] public struct Rect { public int Left, Top, Right, Bottom; }
+    [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr window);
+    [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr window, out Rect rect);
+    [DllImport("user32.dll")] public static extern bool SetWindowDisplayAffinity(IntPtr window, uint affinity);
+    [DllImport("user32.dll")] public static extern bool RegisterHotKey(IntPtr window, int id, uint modifiers, uint key);
+    [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr window, IntPtr after, int x, int y, int width, int height, uint flags);
+    [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")] private static extern IntPtr GetLong(IntPtr window, int index);
+    [DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW")] private static extern IntPtr SetLong(IntPtr window, int index, IntPtr value);
+
+    public const long ClickThrough = 0x20, NoActivate = 0x08000000, ToolWindow = 0x80;
+
+    public static void SetExtendedStyle(IntPtr window, long style, bool on)
+    {
+        long now = GetLong(window, -20);
+        SetLong(window, -20, (IntPtr)(on ? now | style : now & ~style));
+    }
+
+    /// <summary>Keeps a window out of every screenshot, so the model never sees or reads the program's own bar.</summary>
+    public static bool HideFromScreenshots(IntPtr window) => SetWindowDisplayAffinity(window, 0x11);
+
+    public static bool IsOwnWindow(IntPtr window)
+    {
+        GetWindowThreadProcessId(window, out var id);
+        return id == Environment.ProcessId;
+    }
+
     public static string WindowTitle(IntPtr window)
     {
         var buffer = new char[256];

@@ -10,7 +10,7 @@ public sealed record RunResult(Ending Ending, string Message, int Turns, double 
 /// Works on one task until it is proven finished. The model never ends a task alone: a claim of being finished is
 /// checked against a fresh screen, and giving up is questioned once.
 /// </summary>
-public sealed class TaskRunner(IModel model, IDesktop desktop, IRunLog log, Limits limits, Action<string> report)
+public sealed class TaskRunner(IModel model, IDesktop desktop, IRunLog log, Limits limits, Action<Progress> report)
 {
     private const int MaxRejectedClaims = 4;
     private const int MaxIdleTurns = 8;
@@ -42,13 +42,14 @@ public sealed class TaskRunner(IModel model, IDesktop desktop, IRunLog log, Limi
                 if (clock.Elapsed.TotalMinutes >= limits.Minutes) return End(Ending.LimitReached, $"{limits.Minutes} dakika sınırına gelindi.");
 
                 turn++;
+                report(new Progress(Phase.Thinking, turn, cost));
                 var view = await desktop.LookAsync(ct);
                 log.Picture(turn, view.Jpeg);
                 var used = effort.Next;
                 var reply = await model.DecideAsync(goal, history.ToString(), view, used, ct);
                 var plan = reply.Value;
                 cost += reply.Cost;
-                report($"{turn}. adım ({reply.Seconds:0.0} sn, {used}): {plan.Observation}");
+                report(new Progress(Phase.Acting, turn, cost, plan.Observation));
                 log.Write("turn", new { turn, effort = used, reply.Seconds, reply.OutputTokens, reply.Cost, view.Window, elements = view.Elements.Count, plan });
 
                 var results = new List<string>();
@@ -65,6 +66,7 @@ public sealed class TaskRunner(IModel model, IDesktop desktop, IRunLog log, Limi
                 bool changed = false;
                 if (plan.WaitForChange && !failed)
                 {
+                    report(new Progress(Phase.Waiting, turn, cost));
                     var limit = TimeSpan.FromSeconds(Math.Clamp(plan.MaxWaitSeconds, 2, 120));
                     changed = await desktop.WaitForChangeAsync(plan.WaitRegion, view, limit, ct);
                     results.Add(changed ? "waited: the screen changed" : $"waited {limit.TotalSeconds:0} s: nothing changed");
@@ -83,13 +85,14 @@ public sealed class TaskRunner(IModel model, IDesktop desktop, IRunLog log, Limi
                     continue;
                 if (plan.Status == "finished")
                 {
+                    report(new Progress(Phase.Checking, turn, cost));
                     var after = await desktop.LookAsync(ct);
                     var check = await model.VerifyAsync(goal, history.ToString(), plan.Message, after, ct);
                     cost += check.Cost;
                     log.Write("check", new { turn, check.Value.Complete, check.Value.Missing, check.Cost });
                     if (check.Value.Complete)
                         return End(Ending.Finished, plan.Message);
-                    report($"   \"Bitti\" dedi, kabul edilmedi: {check.Value.Missing}");
+                    report(new Progress(Phase.Thinking, turn, cost, $"Henüz bitmemiş: {check.Value.Missing}"));
                     if (++rejected >= MaxRejectedClaims)
                         return End(Ending.Unconfirmed, $"Bittiği doğrulanamadı: {check.Value.Missing}");
                     history.Hint($"You said the task is finished, but a check found it is not: {check.Value.Missing} Keep working.");

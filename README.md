@@ -4,13 +4,15 @@ Yazılan işi bilgisayarda **sonuna kadar** götürmeyi deneyen küçük Windows
 
 ## Kullanım
 
-`src/Inis/bin/Release/net9.0-windows10.0.19041.0/Inis.exe` dosyasını aç, işi yaz, Enter'a bas. İlk işte OpenRouter anahtarını sorar; anahtar Windows hesabın için şifrelenip saklanır.
+`src/Inis/bin/Release/net9.0-windows10.0.19041.0/Inis.exe` dosyasını aç. Ekranın üst ortasında bir çubuk çıkar.
 
-- **Durdurma:** Esc'ye iki kez bas.
-- `anahtar`: yeni anahtar gir. `çıkış`: kapat.
-- `--model <ad>`: başka model (varsayılan `anthropic/claude-haiku-5.5`).
-- `--butce 1.00`: iş başına dolar sınırı (varsayılan 0.50).
-- `--kare`: her adımın ekran görüntüsünü de sakla. Tüm ekran görünür, yalnız gerektiğinde kullan.
+- Dişliden OpenRouter anahtarını gir. Anahtar Windows hesabın için şifrelenip saklanır.
+- İşi yaz, Enter'a bas. Çubukta ne yaptığı, adım sayısı, süre ve maliyet görünür. Tıkladığı yerde sarı bir halka belirir.
+- **Durdurma:** Durdur düğmesi veya iki kez Esc.
+- **Göster / küçült:** Ctrl+Alt+Boşluk. Çubuk boş yerinden tutulup taşınabilir.
+- Ayarlar: model, iş başına dolar sınırı, ekran görüntülerini saklama.
+
+Çubuk ekran görüntülerine girmez ve ajanın tıklamaları altına geçer; ajan kendi onay düğmesine basamaz.
 
 Derleme: `dotnet build -c Release`. Test: `dotnet test`.
 
@@ -27,13 +29,13 @@ Kolay adımda düşük, zor veya takılan adımda orta düşünme ayarı kullan�
 ## Güvenlik
 
 - Silme, gönderme, paylaşma, satın alma ve ödeme düğmelerinde onay sorar. Adı okunamayan bir düğme, model riskli demezse yakalanmaz.
-- Terminale ve parola alanına yazmaz, Win+R kullanmaz, yalnız http/https adresi açar.
+- Terminale, kendi çubuğuna ve parola alanına yazmaz, Win+R kullanmaz, yalnız http/https adresi açar.
 - Çalışırken ana ekranın görüntüsü OpenRouter üzerinden modele gider. Özel pencereleri kapat.
 - Kayıtlar yalnız bu bilgisayarda: `%LOCALAPPDATA%\Inis\logs`. Yazılan iş ve modelin ekranda gördükleri burada durur.
 
 ## Sınırlar
 
-Yalnız ana ekran. Ses, ayar penceresi ve yönetici olarak açılmış pencereler desteklenmez. Çalışırken fareyi kullanırsan tıklamalar karışabilir.
+Yalnız ana ekran. Ses ve yönetici olarak açılmış pencereler desteklenmez. Çalışırken fareyi kullanırsan tıklamalar karışabilir.
 
 ## Devam kararı
 

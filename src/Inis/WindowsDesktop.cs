@@ -5,8 +5,17 @@ using System.Drawing.Imaging;
 
 namespace Inis;
 
+/// <summary>What the desktop needs from the program's own window.</summary>
+public interface IUserSurface
+{
+    Task<bool> AskAsync(string question, CancellationToken ct);
+    /// <summary>Lets clicks fall through the bar until disposed, so the agent can reach what is under it but never the bar itself.</summary>
+    IDisposable StepAside();
+    void PointAt(int x, int y);
+}
+
 /// <summary>The main screen of this PC: looks, waits and acts on it.</summary>
-public sealed class WindowsDesktop(Func<string, bool> askUser) : IDesktop
+public sealed class WindowsDesktop(IUserSurface user) : IDesktop
 {
     private const int PictureWidth = 1280;
     private static readonly ImageCodecInfo Jpeg = ImageCodecInfo.GetImageEncoders().First(c => c.FormatID == ImageFormat.Jpeg.Guid);
@@ -50,7 +59,7 @@ public sealed class WindowsDesktop(Func<string, bool> askUser) : IDesktop
         if (action.Op == "open_url")
         {
             if (!SafetyRules.IsAllowedAddress(action.Text)) return new(false, "only http and https addresses can be opened");
-            if (action.Risky && !askUser($"Şu adres açılsın mı?\n{action.Text}")) return Refused;
+            if (action.Risky && !await user.AskAsync($"Şu adres açılsın mı?\n{action.Text}", ct)) return Refused;
             Process.Start(new ProcessStartInfo(action.Text!) { UseShellExecute = true })?.Dispose();
             await Task.Delay(1200, ct);
             return new(true, "");
@@ -58,6 +67,8 @@ public sealed class WindowsDesktop(Func<string, bool> askUser) : IDesktop
 
         if ((action.Op is "type" or "key") && SafetyRules.IsTerminal(Native.ProcessName(Native.GetForegroundWindow())))
             return new(false, "typing into a terminal is not allowed");
+        if ((action.Op is "type" or "key") && Native.IsOwnWindow(Native.GetForegroundWindow()))
+            return new(false, "no program is in front; click the window you want to type into first");
 
         return action.Op is "type" or "key" ? await KeyboardAsync(action, ct) : await MouseAsync(action, view, ct);
     }
@@ -74,7 +85,7 @@ public sealed class WindowsDesktop(Func<string, bool> askUser) : IDesktop
         {
             if (focused?.Password == true) return new(false, "this is a password field; only the user types there");
             bool sends = text.Contains('\n') && SafetyRules.SendsOnEnter(focused?.Name);
-            if ((action.Risky || sends) && !askUser($"Şu metin yazılsın mı?\n{text}")) return Refused;
+            if ((action.Risky || sends) && !await user.AskAsync($"Şu metin yazılsın mı?\n{text}", ct)) return Refused;
             await InputSender.TypeAsync(text, ct);
             return new(true, "");
         }
@@ -83,7 +94,7 @@ public sealed class WindowsDesktop(Func<string, bool> askUser) : IDesktop
         if (InputSender.ParseKeys(text) is not { } keys) return new(false, $"unknown key {text}");
         bool enterSends = keys.Contains((ushort)0x0D) && SafetyRules.SendsOnEnter(focused?.Name);
         bool deletesFile = keys.Contains((ushort)0x2E) && Native.ProcessName(Native.GetForegroundWindow()).Equals("explorer", StringComparison.OrdinalIgnoreCase);
-        if ((action.Risky || enterSends || deletesFile) && !askUser($"\"{text}\" tuşuna basılsın mı?\nAlan: {focused?.Name}")) return Refused;
+        if ((action.Risky || enterSends || deletesFile) && !await user.AskAsync($"\"{text}\" tuşuna basılsın mı?\nAlan: {focused?.Name}", ct)) return Refused;
         InputSender.Press(keys);
         await Task.Delay(120, ct);
         return new(true, "");
@@ -105,11 +116,15 @@ public sealed class WindowsDesktop(Func<string, bool> askUser) : IDesktop
         int px = (int)(x * back), py = (int)(y * back);
         if (action.Op is "click" or "double_click" or "right_click" or "drag")
         {
-            var name = await ElementReader.NameAtAsync(px, py, ct) is { Length: > 0 } found ? found : listed;
+            string? name;
+            using (user.StepAside())
+                name = await ElementReader.NameAtAsync(px, py, ct) is { Length: > 0 } found ? found : listed;
             bool risky = action.Risky || (action.Op != "right_click" && (SafetyRules.IsRiskyButton(name) || SafetyRules.IsRiskyButton(listed)));
-            if (risky && !askUser($"Şuna tıklansın mı?\n{(string.IsNullOrEmpty(name) ? "(adı okunamayan düğme)" : name)}\n\nPencere: {view.Window}")) return Refused;
+            if (risky && !await user.AskAsync($"Şuna tıklansın mı?\n{(string.IsNullOrEmpty(name) ? "(adı okunamayan düğme)" : name)}\nPencere: {view.Window}", ct)) return Refused;
         }
 
+        user.PointAt(px, py);
+        using var aside = user.StepAside();
         switch (action.Op)
         {
             case "click": await InputSender.ClickAsync(px, py, false, 1, ct); break;

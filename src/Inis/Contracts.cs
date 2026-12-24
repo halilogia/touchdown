@@ -22,6 +22,11 @@ public sealed record ScreenView(byte[] Jpeg, int Width, int Height, string Windo
 
 public sealed record ActionResult(bool Ok, string Detail);
 
+public enum Phase { Thinking, Acting, Waiting, Checking }
+
+/// <summary>What the user sees while a task runs. Text is null when only the phase changed.</summary>
+public sealed record Progress(Phase Phase, int Turn, double Cost, string? Text = null);
+
 public interface IModel
 {
     Task<Reply<Plan>> DecideAsync(string goal, string history, ScreenView view, string effort, CancellationToken ct);

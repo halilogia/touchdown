@@ -1,0 +1,21 @@
+using System.Text.Json;
+
+namespace Inis;
+
+/// <summary>Choices kept between starts. The key is not here; see <see cref="KeyStore"/>.</summary>
+public sealed record AppSettings(string Model = "anthropic/claude-haiku-5.5", double Budget = 0.50, bool KeepPictures = false)
+{
+    private static string File => Path.Combine(KeyStore.Folder, "settings.json");
+
+    public static AppSettings Load()
+    {
+        try { return JsonSerializer.Deserialize<AppSettings>(System.IO.File.ReadAllText(File)) ?? new(); }
+        catch (Exception e) when (e is IOException or JsonException or UnauthorizedAccessException) { return new(); }
+    }
+
+    public void Save()
+    {
+        Directory.CreateDirectory(KeyStore.Folder);
+        System.IO.File.WriteAllText(File, JsonSerializer.Serialize(this));
+    }
+}

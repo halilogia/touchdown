@@ -71,6 +71,10 @@ public sealed class OpenRouterModel(HttpClient http, string apiKey, string model
     public Task<Reply<Verdict>> VerifyAsync(string goal, string history, string claim, ScreenView view, CancellationToken ct) =>
         AskAsync(CheckPrompt, $"TASK:\n{goal}\n\nCLAIM:\n{claim}\n\nRECORD:\n{history}\n{Describe(view)}", view, VerdictTool, "medium", PlanReader.ReadVerdict, ct);
 
+    // DeepSeek on OpenRouter knows none, low, high and max, but not medium.
+    private string SupportedEffort(string effort) =>
+        effort == "medium" && modelId.StartsWith("deepseek/", StringComparison.Ordinal) ? "high" : effort;
+
     private static string Describe(ScreenView view)
     {
         var text = new StringBuilder($"SCREEN: {view.Width}x{view.Height}, front window: {view.Window}\n");
@@ -93,7 +97,7 @@ public sealed class OpenRouterModel(HttpClient http, string apiKey, string model
             {
                 ["model"] = modelId,
                 ["max_tokens"] = 16000,
-                ["reasoning"] = new JsonObject { ["effort"] = effort },
+                ["reasoning"] = new JsonObject { ["effort"] = SupportedEffort(effort) },
                 ["usage"] = new JsonObject { ["include"] = true },
                 ["tools"] = new JsonArray(tool.DeepClone()),
                 ["tool_choice"] = "auto",
@@ -122,7 +126,7 @@ public sealed class OpenRouterModel(HttpClient http, string apiKey, string model
                 using var response = await http.SendAsync(request, timeout.Token);
                 var json = await response.Content.ReadAsStringAsync(timeout.Token);
                 if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
-                    throw new ModelException("OpenRouter anahtarı kabul edilmedi. \"anahtar\" yazıp yeniden gir.");
+                    throw new ModelException("OpenRouter anahtarı kabul edilmedi. Ayarlardan yeniden gir.");
                 if (response.StatusCode == HttpStatusCode.PaymentRequired)
                     throw new ModelException("OpenRouter bakiyesi yetersiz.");
                 if (!response.IsSuccessStatusCode)
