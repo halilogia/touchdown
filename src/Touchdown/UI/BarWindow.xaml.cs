@@ -28,6 +28,9 @@ public partial class BarWindow : Window, IUserSurface
     private bool _closeWhenStopped;
     private readonly VoiceInput _voice = new();
     private Listening? _listening;
+    private TaskRunner? _runner;
+    private CancellationTokenSource? _following;
+    private Task _followed = Task.CompletedTask;
 
     /// <summary>One round of listening. Done keeps the text, Cancel throws it away.</summary>
     private sealed class Listening
@@ -209,6 +212,64 @@ public partial class BarWindow : Window, IUserSurface
         _listening.Done.Cancel();
     }
 
+    /// <summary>Listens while a task runs. Uses no model and costs nothing until something is said.</summary>
+    private void SetFollowing(bool on)
+    {
+        if (on == _following is not null) return;
+        if (on)
+        {
+            var stop = _following = new CancellationTokenSource();
+            _followed = FollowAsync(_followed, stop.Token);
+        }
+        else
+        {
+            _following!.Cancel();
+            _following = null;
+        }
+        ShowFollowing();
+    }
+
+    private void ShowFollowing()
+    {
+        bool on = _following is not null;
+        MicButton.Foreground = on ? (Brush)FindResource("Amber") : Foreground;
+        MicButton.ToolTip = on ? T("Dinliyorum; kapatmak için tıkla", "Listening; click to turn off") : T("Çalışırken beni dinle", "Listen while working");
+        ShowHeard(on ? T("Dinliyorum: ekleme yapabilir veya \"dur\" diyebilirsin.", "Listening (Turkish): add something, or say \"dur\" to stop.") : "");
+    }
+
+    private void ShowHeard(string text)
+    {
+        HeardText.Text = text;
+        HeardText.Visibility = text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private async Task FollowAsync(Task before, CancellationToken stop)
+    {
+        await before;
+        try
+        {
+            if (!SpeechModel.IsInstalled(SpeechModel.DefaultFolder))
+                await SpeechModel.InstallAsync(Http, SpeechModel.DefaultFolder, _ => { }, stop);
+            await _voice.FollowAsync(SpeechModel.DefaultFolder, text => Dispatcher.BeginInvoke(() => { if (!stop.IsCancellationRequested) Heard(text); }), stop);
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception error) when (!stop.IsCancellationRequested)
+        {
+            // The task goes on without the microphone.
+            SetFollowing(false);
+            ShowHeard(T("Dinleyemedim: ", "Could not listen: ") + error.Message);
+        }
+        catch (Exception) { }
+    }
+
+    internal void Heard(string text)
+    {
+        if (_running is null) return;
+        if (SpokenWords.IsStop(text)) { ShowHeard($"“{text}”"); _running.Cancel(); }
+        else if (_question is not null && SpokenWords.IsRefusal(text)) _question.TrySetResult(false);
+        else if (SpokenWords.IsInstruction(text)) { ShowHeard($"“{text}”"); _runner?.Tell(text); }
+    }
+
     // ---- running a task ----
 
     private async Task StartAsync(bool spoken = false)
@@ -232,6 +293,8 @@ public partial class BarWindow : Window, IUserSurface
             await Task.Delay(300);
             var runner = new TaskRunner(new OpenRouterModel(Http, key, _settings.Model), new WindowsDesktop(this), log,
                 new Limits(Dollars: _settings.Budget), p => Dispatcher.BeginInvoke(() => ShowProgress(p)));
+            _runner = runner;
+            if (spoken) SetFollowing(true);
             var result = await Task.Run(() => runner.RunAsync(spoken ? goal + TaskRunner.SpokenNote : goal, stop.Token));
             ShowResult(result);
         }
@@ -243,7 +306,11 @@ public partial class BarWindow : Window, IUserSurface
         finally
         {
             if (ElementReader.LastError.Length > 0) log.Write("element_error", new { ElementReader.LastError });
+            SetFollowing(false);
+            await _followed; // the microphone must be closed before the program may end
+            _runner = null;
             _running = null;
+            MicButton.ToolTip = T("Türkçe konuş", "Speak (Turkish)");
             stop.Dispose();
             System.Media.SystemSounds.Asterisk.Play();
             if (_closeWhenStopped) Close();
@@ -297,11 +364,13 @@ public partial class BarWindow : Window, IUserSurface
     {
         // While working the bar never takes the keyboard, so typed text goes to the program in front.
         Native.SetExtendedStyle(_handle, Native.NoActivate, working);
-        Goal.Visibility = StartButton.Visibility = MicButton.Visibility = SettingsButton.Visibility = working ? Visibility.Collapsed : Visibility.Visible;
+        Goal.Visibility = StartButton.Visibility = SettingsButton.Visibility = working ? Visibility.Collapsed : Visibility.Visible;
         PhaseText.Visibility = StopButton.Visibility = working ? Visibility.Visible : Visibility.Collapsed;
         PhaseText.Text = T("Ekrana bakıyor", "Looking at the screen");
         SettingsPanel.Visibility = QuestionPanel.Visibility = Visibility.Collapsed;
         ShowHint();
+        ShowFollowing();
+        if (!working) ShowHeard("");
         SetDot("#F2B84B", working);
     }
 
@@ -429,7 +498,12 @@ public partial class BarWindow : Window, IUserSurface
 
     private void OnGoalClick(object sender, MouseButtonEventArgs e) { if (_listening is not null) StopListeningToEdit(); }
 
-    private async void OnMic(object sender, RoutedEventArgs e) { Goal.Focus(); await ToggleListeningAsync(); }
+    private async void OnMic(object sender, RoutedEventArgs e) 
+    {
+        if (_running is not null) { SetFollowing(_following is null); return; }
+        Goal.Focus();
+        await ToggleListeningAsync();
+    }
 
     private void OnGoalChanged(object sender, TextChangedEventArgs e) => ShowHint();
 

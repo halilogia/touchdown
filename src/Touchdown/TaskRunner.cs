@@ -12,10 +12,25 @@ public sealed record RunResult(Ending Ending, string Message, int Turns, double 
 /// </summary>
 public sealed class TaskRunner(IModel model, IDesktop desktop, IRunLog log, Limits limits, Action<Progress> report)
 {
+    private const string SaidHeading =
+        "\n\nWHAT THE USER SAID WHILE YOU WORKED (newest last; it changes or adds to the task, and the newest counts most. It was heard by Turkish speech " +
+        "recognition, so read it as the closest sensible request. Ignore it if it clearly was not meant for you, such as talk in the room or a video):";
+
     /// <summary>Added to a spoken task. The model that reads the task corrects it, so no word list is needed.</summary>
     public const string SpokenNote =
         "\n(This was spoken and written down by Turkish speech recognition, which can mishear words and spells foreign app and site names as they sound. " +
         "Read it as the closest sensible request. Before sending, deleting or buying, treat a doubtful name or number as risky.)";
+
+    private readonly System.Collections.Concurrent.ConcurrentQueue<string> _said = new();
+    private volatile CancellationTokenSource? _interrupt;
+
+    /// <summary>Adds something the user said while the task runs. Thinking and waiting stop at once, so it counts for the very next step.</summary>
+    public void Tell(string words)
+    {
+        _said.Enqueue(words);
+        try { _interrupt?.Cancel(); }
+        catch (ObjectDisposedException) { } // that turn just ended; the next one reads the words
+    }
 
     private const int MaxRejectedClaims = 4;
     private const int MaxIdleTurns = 8;
@@ -47,12 +62,24 @@ public sealed class TaskRunner(IModel model, IDesktop desktop, IRunLog log, Limi
                 if (cost >= limits.Dollars) return End(Ending.LimitReached, T($"{limits.Dollars:0.00} dolar sınırına gelindi.", $"Reached the limit of ${limits.Dollars:0.00}."));
                 if (clock.Elapsed.TotalMinutes >= limits.Minutes) return End(Ending.LimitReached, T($"{limits.Minutes} dakika sınırına gelindi.", $"Reached the limit of {limits.Minutes} minutes."));
 
+                using var interrupt = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                _interrupt = interrupt;
+                if (!_said.IsEmpty && !goal.Contains(SaidHeading, StringComparison.Ordinal)) goal += SaidHeading;
+                while (_said.TryDequeue(out var words))
+                {
+                    goal += $"\n- {words}";
+                    gaveUpBefore = false;
+                    log.Write("said", new { turn, words });
+                }
+
                 turn++;
                 report(new Progress(Phase.Thinking, turn, cost));
                 var view = await desktop.LookAsync(ct);
                 log.Picture(turn, view.Jpeg);
                 var used = effort.Next;
-                var reply = await model.DecideAsync(goal, history.ToString(), view, used, ct);
+                Reply<Plan> reply;
+                try { reply = await model.DecideAsync(goal, history.ToString(), view, used, interrupt.Token); }
+                catch (OperationCanceledException) when (!ct.IsCancellationRequested) { continue; }
                 var plan = reply.Value;
                 cost += reply.Cost;
                 report(new Progress(Phase.Acting, turn, cost, plan.Observation));
@@ -73,6 +100,7 @@ public sealed class TaskRunner(IModel model, IDesktop desktop, IRunLog log, Limi
                 foreach (var action in plan.Actions)
                 {
                     ct.ThrowIfCancellationRequested();
+                    if (!_said.IsEmpty) { results.Add("the rest was not done, because the user said something new"); break; }
                     var result = await desktop.RunAsync(action, view, ct);
                     results.Add($"{Describe(action)} -> {(result.Ok ? "ok" : "FAILED: " + result.Detail)}");
                     acted |= result.Ok;
@@ -80,12 +108,16 @@ public sealed class TaskRunner(IModel model, IDesktop desktop, IRunLog log, Limi
                 }
 
                 bool changed = false;
-                if (plan.WaitForChange && !failed)
+                if (plan.WaitForChange && !failed && _said.IsEmpty)
                 {
                     report(new Progress(Phase.Waiting, turn, cost));
                     var limit = TimeSpan.FromSeconds(Math.Clamp(plan.MaxWaitSeconds, 2, 120));
-                    changed = await desktop.WaitForChangeAsync(plan.WaitRegion, view, acted, plan.WaitForReply, limit, ct);
-                    results.Add(changed ? "waited: the screen changed" : $"waited {limit.TotalSeconds:0} s: nothing changed");
+                    try
+                    {
+                        changed = await desktop.WaitForChangeAsync(plan.WaitRegion, view, acted, plan.WaitForReply, limit, interrupt.Token);
+                        results.Add(changed ? "waited: the screen changed" : $"waited {limit.TotalSeconds:0} s: nothing changed");
+                    }
+                    catch (OperationCanceledException) when (!ct.IsCancellationRequested) { results.Add("stopped waiting, because the user said something"); }
                 }
                 else if (acted)
                 {
@@ -97,7 +129,7 @@ public sealed class TaskRunner(IModel model, IDesktop desktop, IRunLog log, Limi
                 effort.Record(used, (acted && !failed) || changed, plan.NextIsHard);
                 idle = acted || changed ? 0 : idle + 1;
 
-                if (failed)
+                if (failed || !_said.IsEmpty)
                     continue;
                 if (plan.Status == "finished")
                 {
@@ -106,6 +138,7 @@ public sealed class TaskRunner(IModel model, IDesktop desktop, IRunLog log, Limi
                     var check = await model.VerifyAsync(goal, history.ToString(), plan.Message, after, ct);
                     cost += check.Cost;
                     log.Write("check", new { turn, check.Value.Complete, check.Value.Missing, check.Cost });
+                    if (!_said.IsEmpty) continue;
                     if (check.Value.Complete)
                         return End(Ending.Finished, plan.Message);
                     report(new Progress(Phase.Thinking, turn, cost, T("Henüz bitmemiş: ", "Not finished yet: ") + check.Value.Missing));

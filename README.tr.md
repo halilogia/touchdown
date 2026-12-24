@@ -51,6 +51,8 @@ Gördüğün bir şeyi sor, örneğin "boyutu nereden değiştiririm?". Senin ye
 
 Türkçe konuşma tanıma: **Powered by mihu** ([turkish-stt-66m-v2](https://huggingface.co/mihuai/turkish-stt-66m-v2), mihu Community License). Model bu depoda bulunmaz.
 
+**İşi sesle başlattıysan çalışırken de dinler.** "Bu sefer d4 oyna" dersen model düşünmeyi bırakır, sözünü okur ve yönünü değiştirir. Yalnız "dur" dersen modele sormadan hemen durur. Dinlemenin maliyeti yoktur. Başkasını veya bir videoyu da duyabilir; mikrofon düğmesi kapatıp açar.
+
 ## Gizlilik ve güvenlik
 
 - İş sürerken **ana ekranının görüntüsü OpenRouter üzerinden modele gider**. Özel pencereleri önce kapat.
@@ -60,7 +62,7 @@ Türkçe konuşma tanıma: **Powered by mihu** ([turkish-stt-66m-v2](https://hug
 
 ## Sınırlar
 
-Yalnız ana ekran. Sesli onay ve sesli cevap yok. Yönetici olarak açılmış pencereler kullanılamaz. İş sürerken fareyi oynatmak tıklamayı bozabilir.
+Yalnız ana ekran. Onay için tıklamak gerekir, sesli cevap vermez. Yönetici olarak açılmış pencereler kullanılamaz. İş sürerken fareyi oynatmak tıklamayı bozabilir.
 
 ## Lisans
 

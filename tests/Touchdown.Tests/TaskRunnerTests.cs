@@ -201,6 +201,31 @@ public class TaskRunnerTests
         Assert.That(clock.ElapsedMilliseconds, Is.InRange(1400, 3500));
     }
 
+    private sealed class ThinkingModel(Action whileThinking) : IModel
+    {
+        public List<string> Goals { get; } = [];
+        public async Task<Reply<Plan>> DecideAsync(string goal, string history, ScreenView view, string effort, CancellationToken ct)
+        {
+            Goals.Add(goal);
+            if (Goals.Count == 1) { whileThinking(); await Task.Delay(Timeout.Infinite, ct); }
+            return new Reply<Plan>(Turn("finished"), 0.01, 1, 10);
+        }
+        public Task<Reply<Verdict>> VerifyAsync(string goal, string history, string claim, ScreenView view, CancellationToken ct) =>
+            Task.FromResult(new Reply<Verdict>(new Verdict(goal.Contains("e4"), "e4 yok"), 0.01, 1, 10));
+    }
+
+    [Test, CancelAfter(5000)]
+    public async Task WordsSaidDuringTheTask_InterruptThinking_AndChangeTheTask()
+    {
+        TaskRunner runner = null!;
+        var model = new ThinkingModel(() => runner.Tell("önce e4 oyna"));
+        runner = new TaskRunner(model, new FakeDesktop(), new NoLog(), new Limits(), _ => { });
+        var result = await runner.RunAsync("maçı oyna", default);
+        Assert.That(result.Ending, Is.EqualTo(Ending.Finished));
+        Assert.That(model.Goals, Has.Count.EqualTo(2));
+        Assert.That(model.Goals[1], Does.StartWith("maçı oyna").And.Contain("- önce e4 oyna"));
+    }
+
     [Test]
     public void ToolCall_IsRead()
     {

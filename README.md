@@ -59,6 +59,8 @@ Speech input understands **Turkish only** for now. It runs on your PC: sound is 
 
 Turkish speech recognition: **Powered by mihu** ([turkish-stt-66m-v2](https://huggingface.co/mihuai/turkish-stt-66m-v2), mihu Community License). The model is not part of this repository.
 
+**While it works, it keeps listening** if you started the task by voice. Say "bu sefer d4 oyna" and the model stops thinking, reads your words and changes course. Say only "dur" and it stops at once, without asking a model. Listening costs nothing. It can also pick up other people or a video; the microphone button turns it off or on.
+
 ## Privacy and safety
 
 - While a task runs, **pictures of your main screen go to the model through OpenRouter**. Close private windows first.
@@ -89,7 +91,7 @@ dotnet test
 
 ## Limits
 
-Main screen only. No spoken approval or spoken replies yet. Windows that run as administrator cannot be controlled. Moving the mouse during a task can disturb a click.
+Main screen only. Approvals need a click, and it does not speak. Windows that run as administrator cannot be controlled. Moving the mouse during a task can disturb a click.
 
 ## License
 

@@ -25,17 +25,18 @@ internal sealed class TurkishRecognizer : IDisposable
         _recognizer = new OnlineRecognizer(config);
     }
 
-    public Utterance Begin() => new(_recognizer);
+    /// <param name="duringTask">Short remarks end sooner, and long silence is normal.</param>
+    public Utterance Begin(bool duringTask = false) => new(_recognizer, duringTask);
     public void Dispose() => _recognizer.Dispose();
 
     /// <summary>One spoken task.</summary>
-    internal sealed class Utterance(OnlineRecognizer recognizer) : IDisposable
+    internal sealed class Utterance(OnlineRecognizer recognizer, bool duringTask) : IDisposable
     {
         private const float TargetPeak = 0.5f, MaxGain = 8f;
         private readonly OnlineStream _stream = recognizer.CreateStream();
         private float _peak = 0.15f;
 
-        public SpeechEnd End { get; } = new();
+        public SpeechEnd End { get; } = new(duringTask);
         public string Text { get; private set; } = "";
         /// <summary>How loud the last piece was, from 0 to 1.</summary>
         public float Level { get; private set; }
@@ -76,16 +77,21 @@ internal sealed class TurkishRecognizer : IDisposable
 }
 
 /// <summary>Decides when the user has finished speaking.</summary>
-internal sealed class SpeechEnd
+internal sealed class SpeechEnd(bool duringTask = false)
 {
     // Long tasks are said with pauses for thought, so a short breath must not start the task.
-    private const double QuietAfterSpeech = 1.8, UnchangedText = 0.8, NoisyRoom = 3.5, NothingSaid = 8, Longest = 60;
+    private readonly double _quietAfterSpeech = duringTask ? 1.0 : 1.8;
+    private const double UnchangedText = 0.8, NoisyRoom = 3.5, NothingSaid = 8, Longest = 60;
     private double _time, _lastLoud, _lastText;
     private bool _hasText;
 
     public bool Reached => _time >= Longest || (_hasText
-        ? (_time - _lastLoud >= QuietAfterSpeech && _time - _lastText >= UnchangedText) || _time - _lastText >= NoisyRoom
-        : _time >= NothingSaid);
+        ? (_time - _lastLoud >= _quietAfterSpeech && _time - _lastText >= UnchangedText) || _time - _lastText >= NoisyRoom
+        // During a task the round starts over here, which must not cut into words that just began.
+        : _time >= NothingSaid && (!duringTask || _time - _lastLoud >= 1));
+
+    /// <summary>The model writes in pieces ("dur" + "umu"), so a word counts only after it stood for a moment.</summary>
+    public bool TextSettled => _hasText && _time - _lastText >= 0.4;
 
     public void Add(double seconds, bool loud, bool newText, bool hasText)
     {

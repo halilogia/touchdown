@@ -13,13 +13,9 @@ internal sealed class VoiceInput : IDisposable
     /// <summary>Returns what was said, empty if nothing was. <paramref name="done"/> ends listening early and keeps the text.</summary>
     public async Task<string> ListenAsync(string modelFolder, Action<string, float> heard, CancellationToken done, CancellationToken cancel)
     {
-        var sound = Channel.CreateUnbounded<float[]>();
-        using var microphone = new WaveInEvent { WaveFormat = new WaveFormat(TurkishRecognizer.SampleRate, 16, 1), BufferMilliseconds = 60 };
-        microphone.DataAvailable += (_, e) => sound.Writer.TryWrite(ToSamples(e.Buffer, e.BytesRecorded));
-        microphone.RecordingStopped += (_, e) => sound.Writer.TryComplete(e.Exception);
         // Recording starts before the model is loaded, so the first words are kept.
-        try { microphone.StartRecording(); }
-        catch (MmException error) { throw new InvalidOperationException(T("Mikrofon açılamadı. Bağlı olduğunu ve Windows gizlilik ayarında masaüstü uygulamalarına izin verildiğini kontrol et.", "The microphone could not be opened. Check that it is connected and that Windows privacy settings allow desktop apps to use it."), error); }
+        var sound = Channel.CreateUnbounded<float[]>();
+        using var microphone = Record(sound.Writer);
 
         try
         {
@@ -44,6 +40,53 @@ internal sealed class VoiceInput : IDisposable
         }
         catch (MmException error) { throw new InvalidOperationException(T("Mikrofon bağlantısı kesildi.", "The microphone was disconnected."), error); }
         finally { microphone.StopRecording(); }
+    }
+
+    /// <summary>Keeps listening while a task runs and hands over every remark. Ends only when cancelled.</summary>
+    public async Task FollowAsync(string modelFolder, Action<string> said, CancellationToken cancel)
+    {
+        var sound = Channel.CreateUnbounded<float[]>();
+        using var microphone = Record(sound.Writer);
+        try
+        {
+            var recognizer = await LoadAsync(modelFolder).WaitAsync(cancel);
+            await Task.Run(() => SplitAsync(recognizer, sound.Reader, said, cancel), cancel);
+        }
+        catch (OperationCanceledException) { }
+        catch (MmException error) { throw new InvalidOperationException(T("Mikrofon bağlantısı kesildi.", "The microphone was disconnected."), error); }
+        finally { microphone.StopRecording(); }
+    }
+
+    internal static async Task SplitAsync(TurkishRecognizer recognizer, ChannelReader<float[]> sound, Action<string> said, CancellationToken cancel)
+    {
+        var remark = recognizer.Begin(duringTask: true);
+        try
+        {
+            await foreach (var piece in sound.ReadAllAsync(cancel))
+            {
+                remark.Feed(piece);
+                if (remark.End.TextSettled && SpokenWords.IsStop(remark.Text)) said(remark.Text);
+                else if (!remark.End.Reached) continue;
+                else if (remark.Text.Length > 0) said(remark.Finish());
+                remark.Dispose();
+                remark = recognizer.Begin(duringTask: true);
+            }
+        }
+        finally { remark.Dispose(); }
+    }
+
+    private static WaveInEvent Record(ChannelWriter<float[]> sound)
+    {
+        var microphone = new WaveInEvent { WaveFormat = new WaveFormat(TurkishRecognizer.SampleRate, 16, 1), BufferMilliseconds = 60 };
+        microphone.DataAvailable += (_, e) => sound.TryWrite(ToSamples(e.Buffer, e.BytesRecorded));
+        microphone.RecordingStopped += (_, e) => sound.TryComplete(e.Exception);
+        try { microphone.StartRecording(); }
+        catch (MmException error)
+        {
+            microphone.Dispose();
+            throw new InvalidOperationException(T("Mikrofon açılamadı. Bağlı olduğunu ve Windows gizlilik ayarında masaüstü uygulamalarına izin verildiğini kontrol et.", "The microphone could not be opened. Check that it is connected and that Windows privacy settings allow desktop apps to use it."), error);
+        }
+        return microphone;
     }
 
     private Task<TurkishRecognizer> LoadAsync(string folder)
