@@ -30,6 +30,7 @@ public partial class SettingsWindow : Window
         ModelBox.Text = settings.Model;
         BudgetBox.Text = settings.Budget.ToString("0.00", Culture);
         PicturesBox.IsChecked = settings.KeepPictures;
+        QuickBox.IsChecked = settings.QuickSteps;
         (Texts.Language == Texts.Turkish ? TurkishChoice : EnglishChoice).IsChecked = true;
         ((settings.Speech ?? Texts.Language) == Texts.Turkish ? SpeakTurkish : SpeakEnglish).IsChecked = true;
         (settings.Shortcut == AppSettings.SkydiveShortcut ? SkydiveShortcut : OwnShortcut).IsChecked = true;
@@ -52,6 +53,7 @@ public partial class SettingsWindow : Window
         KeyLabel.Text = KeyStore.Load() is null ? T("OpenRouter anahtarı", "OpenRouter key") : T("OpenRouter anahtarı (kayıtlı; değiştirmek için yenisini yapıştır)", "OpenRouter key (saved; paste a new one to change it)");
         ModelLabel.Text = T("Seçili model; başka bir OpenRouter modelinin adını da yazabilirsin", "Chosen model; you can also type the name of another OpenRouter model");
         BudgetLabel.Text = T("İş başına en fazla (dolar)", "Most per task (dollars)");
+        QuickBox.Content = T("Kolay adımlarda düşünmeden ilerle (daha hızlı, yalnız Haiku)", "Do easy steps without thinking (faster, Haiku only)");
         SpeechLabel.Text = T("Hangi dilde konuşacaksın?", "Which language will you speak?");
         SpeechText.Text = T("Sesin bu bilgisayarda yazıya çevrilir. Seçtiğin dilin dosyası (68 MB) ilk kullanımda bir kez iner.\n\nTürkçe: ", "Your speech is turned into text on this PC. The file of a language (68 MB) is downloaded once, when you first use it.\n\nTurkish: ")
             + SpeechModel.Turkish.Credit + T("\nİngilizce: ", "\nEnglish: ") + SpeechModel.English.Credit;
@@ -106,7 +108,7 @@ public partial class SettingsWindow : Window
 
         var chosen = Result with
         {
-            Model = ModelBox.Text.Trim(), Budget = budget, KeepPictures = PicturesBox.IsChecked == true, Shortcut = shortcut,
+            Model = ModelBox.Text.Trim(), Budget = budget, KeepPictures = PicturesBox.IsChecked == true, QuickSteps = QuickBox.IsChecked == true, Shortcut = shortcut,
             Language = TurkishChoice.IsChecked == true ? Texts.Turkish : Texts.English, Speech = SpeakTurkish.IsChecked == true ? Texts.Turkish : Texts.English
         };
         try

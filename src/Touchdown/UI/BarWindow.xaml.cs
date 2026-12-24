@@ -322,7 +322,8 @@ public partial class BarWindow : Window, IUserSurface
         {
             await Task.Delay(300);
             var runner = new TaskRunner(new OpenRouterModel(Http, key, _settings.Model), new WindowsDesktop(this), log,
-                new Limits(Dollars: _settings.Budget), p => Dispatcher.BeginInvoke(() => ShowProgress(p)));
+                new Limits(Dollars: _settings.Budget), p => Dispatcher.BeginInvoke(() => ShowProgress(p)))
+                { QuickSteps = _settings.QuickSteps && OpenRouterModel.CanSkipThinking(_settings.Model) };
             _runner = runner;
             ExpectHand();
             if (spoken) SetFollowing(true);

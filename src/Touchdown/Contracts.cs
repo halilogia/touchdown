@@ -36,7 +36,7 @@ public sealed record Progress(Phase Phase, int Turn, double Cost, string? Text =
 public interface IModel
 {
     Task<Reply<Plan>> DecideAsync(string goal, string history, ScreenView view, string effort, CancellationToken ct);
-    Task<Reply<Verdict>> VerifyAsync(string goal, string history, string claim, ScreenView view, CancellationToken ct);
+    Task<Reply<Verdict>> VerifyAsync(string goal, string history, string claim, ScreenView view, string effort, CancellationToken ct);
 }
 
 public interface IDesktop

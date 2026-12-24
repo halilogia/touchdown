@@ -79,8 +79,11 @@ public sealed class OpenRouterModel(HttpClient http, string apiKey, string model
     public Task<Reply<Plan>> DecideAsync(string goal, string history, ScreenView view, string effort, CancellationToken ct) =>
         AskAsync(PlanPrompt, $"TASK FROM THE USER:\n{goal}\n\n{history}\n{Describe(view)}", view, ActTool, effort, PlanReader.ReadPlan, ct);
 
-    public Task<Reply<Verdict>> VerifyAsync(string goal, string history, string claim, ScreenView view, CancellationToken ct) =>
-        AskAsync(CheckPrompt, $"TASK:\n{goal}\n\nCLAIM:\n{claim}\n\nRECORD:\n{history}\n{Describe(view)}", view, VerdictTool, "medium", PlanReader.ReadVerdict, ct);
+    public Task<Reply<Verdict>> VerifyAsync(string goal, string history, string claim, ScreenView view, string effort, CancellationToken ct) =>
+        AskAsync(CheckPrompt, $"TASK:\n{goal}\n\nCLAIM:\n{claim}\n\nRECORD:\n{history}\n{Describe(view)}", view, VerdictTool, effort, PlanReader.ReadVerdict, ct);
+
+    /// <summary>Whether thinking can be turned off for single steps. Tried with Haiku only.</summary>
+    public static bool CanSkipThinking(string modelId) => modelId.StartsWith("anthropic/claude-haiku-5", StringComparison.Ordinal);
 
     // DeepSeek on OpenRouter knows none, low, high and max, but not medium.
     private string SupportedEffort(string effort) =>
@@ -108,14 +111,18 @@ public sealed class OpenRouterModel(HttpClient http, string apiKey, string model
         for (int attempt = 1; attempt <= 3; attempt++)
         {
             bool badAnswer = false;
+            // If a step without thinking fails for any reason, it is asked again the normal way.
+            bool quick = effort == EffortPolicy.Quick && attempt == 1;
+            var thinking = effort == EffortPolicy.Quick ? "low" : effort;
             var body = new JsonObject
             {
                 ["model"] = modelId,
-                ["max_tokens"] = effort == "low" ? LowEffortTokens : 16000,
-                ["reasoning"] = new JsonObject { ["effort"] = SupportedEffort(effort) },
+                ["max_tokens"] = thinking == "low" ? LowEffortTokens : 16000,
+                ["reasoning"] = quick ? new JsonObject { ["enabled"] = false } : new JsonObject { ["effort"] = SupportedEffort(thinking) },
                 ["usage"] = new JsonObject { ["include"] = true },
                 ["tools"] = new JsonArray(JsonNode.Parse(InLanguage(tool.ToJsonString()))!),
-                ["tool_choice"] = "auto",
+                // Without thinking the model may forget the tool, so it is required then.
+                ["tool_choice"] = quick ? new JsonObject { ["type"] = "function", ["function"] = new JsonObject { ["name"] = tool["function"]!["name"]!.GetValue<string>() } } : "auto",
                 ["messages"] = new JsonArray(
                     new JsonObject { ["role"] = "system", ["content"] = InLanguage(system) },
                     new JsonObject
@@ -147,7 +154,8 @@ public sealed class OpenRouterModel(HttpClient http, string apiKey, string model
                 if (!response.IsSuccessStatusCode)
                 {
                     problem = $"OpenRouter {(int)response.StatusCode}: {json[..Math.Min(json.Length, 300)]}";
-                    if ((int)response.StatusCode is >= 400 and < 500 and not 408 and not 429)
+                    if (quick) badAnswer = (int)response.StatusCode is 400 or 404 or 422;
+                    else if ((int)response.StatusCode is >= 400 and < 500 and not 408 and not 429)
                         throw new ModelException(problem);
                 }
                 else

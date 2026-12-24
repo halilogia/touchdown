@@ -51,6 +51,7 @@
                             <TextBox x:Name="BudgetBox" DockPanel.Dock="Right" Style="{StaticResource Input}" CaretBrush="{StaticResource Amber}" Width="90" Margin="0"/>
                             <TextBlock x:Name="BudgetLabel" VerticalAlignment="Center"/>
                         </DockPanel>
+                        <CheckBox x:Name="QuickBox" Margin="0,12,0,0"/>
                     </StackPanel>
 
                     <StackPanel x:Name="SpeechPanel" Visibility="Collapsed">

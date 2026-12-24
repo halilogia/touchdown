@@ -1,3 +1,4 @@
+using System.Net.Http;
 using System.Text.Json;
 
 namespace Touchdown.Tests;
@@ -22,7 +23,7 @@ public class TaskRunnerTests
             return Task.FromResult(new Reply<Plan>(_plans.Dequeue(), 0.01, 1, 10));
         }
 
-        public Task<Reply<Verdict>> VerifyAsync(string goal, string history, string claim, ScreenView view, CancellationToken ct) =>
+        public Task<Reply<Verdict>> VerifyAsync(string goal, string history, string claim, ScreenView view, string effort, CancellationToken ct) =>
             Task.FromResult(new Reply<Verdict>(new Verdict(_verdicts.Dequeue(), "maç sürüyor"), 0.01, 1, 10));
     }
 
@@ -85,6 +86,39 @@ public class TaskRunnerTests
         var model = new FakeModel([idle, act, idle, act, act, Turn("finished")], true);
         await Run(model);
         Assert.That(model.Efforts, Is.EqualTo(new[] { "low", "medium", "low", "medium", "medium", "medium" }));
+    }
+
+    [Test]
+    public async Task QuickSteps_FollowOnlyAStepThatWorked()
+    {
+        var act = Turn("continue", Click);
+        var move = act with { WaitForChange = true, WaitForReply = true };
+        var hard = act with { NextIsHard = true };
+        var model = new FakeModel([act, act, Turn("continue"), move, hard, act, Turn("finished"), act, Turn("finished")], false, true);
+        await new TaskRunner(model, new FakeDesktop(), new NoLog(), new Limits(), _ => { }) { QuickSteps = true }.RunAsync("iş", default);
+        Assert.That(model.Efforts, Is.EqualTo(new[] { "low", "quick", "quick", "low", "low", "medium", "quick", "low", "quick" }));
+    }
+
+    private sealed class FakeService(params string[] answers) : HttpMessageHandler
+    {
+        private readonly Queue<string> _answers = new(answers);
+        public List<string> Bodies { get; } = [];
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            Bodies.Add(await request.Content!.ReadAsStringAsync(ct));
+            var answer = _answers.Dequeue();
+            return new HttpResponseMessage(answer.Length == 0 ? System.Net.HttpStatusCode.BadRequest : System.Net.HttpStatusCode.OK) { Content = new StringContent(answer) };
+        }
+    }
+
+    [Test]
+    public async Task AQuickStepThatIsRefused_IsAskedAgainWithThinking()
+    {
+        var service = new FakeService("", """{"choices":[{"message":{"tool_calls":[{"function":{"name":"act","arguments":"{\"observation\":\"o\",\"actions\":[],\"status\":\"continue\"}"}}]}}]}""");
+        var model = new OpenRouterModel(new HttpClient(service), "test", "anthropic/claude-haiku-5.5");
+        await model.DecideAsync("iş", "", new ScreenView([], 100, 100, "test", []), EffortPolicy.Quick, default);
+        Assert.That(service.Bodies[0], Does.Contain("\"reasoning\":{\"enabled\":false}").And.Contain("\"tool_choice\":{"));
+        Assert.That(service.Bodies[1], Does.Contain("\"reasoning\":{\"effort\":\"low\"}").And.Contain("\"tool_choice\":\"auto\""));
     }
 
     [Test]
@@ -232,7 +266,7 @@ public class TaskRunnerTests
             if (Goals.Count == 1) { whileThinking(); await Task.Delay(Timeout.Infinite, ct); }
             return new Reply<Plan>(Turn("finished"), 0.01, 1, 10);
         }
-        public Task<Reply<Verdict>> VerifyAsync(string goal, string history, string claim, ScreenView view, CancellationToken ct) =>
+        public Task<Reply<Verdict>> VerifyAsync(string goal, string history, string claim, ScreenView view, string effort, CancellationToken ct) =>
             Task.FromResult(new Reply<Verdict>(new Verdict(goal.Contains("e4"), "e4 yok"), 0.01, 1, 10));
     }
 

@@ -38,6 +38,9 @@ public sealed class TaskRunner(IModel model, IDesktop desktop, IRunLog log, Limi
     private volatile CancellationTokenSource? _hands;
     private volatile TaskCompletionSource? _resume;
 
+    /// <summary>Easy steps are decided without thinking.</summary>
+    public bool QuickSteps { get; init; }
+
     /// <summary>The user counts as busy for this long after the last touch.</summary>
     internal TimeSpan Busy { get; init; } = TimeSpan.FromSeconds(1.5);
 
@@ -55,12 +58,13 @@ public sealed class TaskRunner(IModel model, IDesktop desktop, IRunLog log, Limi
 
     private const int MaxRejectedClaims = 4;
     private const int MaxIdleTurns = 8;
+    private const int ShortTask = 3; // turns; there is little in it that could be missing
 
     public async Task<RunResult> RunAsync(string goal, CancellationToken ct)
     {
         var clock = System.Diagnostics.Stopwatch.StartNew();
         var history = new TaskHistory();
-        var effort = new EffortPolicy();
+        var effort = new EffortPolicy(QuickSteps);
         double cost = 0;
         int turn = 0, rejected = 0, idle = 0;
         bool gaveUpBefore = false, askedAgain = false;
@@ -85,7 +89,7 @@ public sealed class TaskRunner(IModel model, IDesktop desktop, IRunLog log, Limi
             log.Write("resumed", new { turn });
         }
 
-        log.Write("start", new { goal });
+        log.Write("start", new { goal, QuickSteps });
         try
         {
             while (true)
@@ -102,6 +106,7 @@ public sealed class TaskRunner(IModel model, IDesktop desktop, IRunLog log, Limi
                 {
                     goal += $"\n- {words}";
                     gaveUpBefore = false;
+                    effort.ThinkNext();
                     log.Write("said", new { turn, words });
                 }
 
@@ -162,6 +167,7 @@ public sealed class TaskRunner(IModel model, IDesktop desktop, IRunLog log, Limi
                     if (halfway || Environment.TickCount64 - Interlocked.Read(ref _touched) < Busy.TotalMilliseconds) await PauseAsync();
                     history.Hint("The user used the PC in between, so the screen may be different. Check what is there now, then go on with the task.");
                     watched = null;
+                    effort.ThinkNext();
                     continue;
                 }
 
@@ -184,7 +190,7 @@ public sealed class TaskRunner(IModel model, IDesktop desktop, IRunLog log, Limi
 
                 log.Write("results", new { turn, results });
                 history.Add(plan, results);
-                effort.Record(used, (acted && !failed) || changed, plan.NextIsHard);
+                effort.Record(used, (acted && !failed) || changed, plan.NextIsHard, plan.WaitForReply);
                 idle = acted || changed ? 0 : idle + 1;
 
                 if (failed || !_said.IsEmpty)
@@ -193,9 +199,9 @@ public sealed class TaskRunner(IModel model, IDesktop desktop, IRunLog log, Limi
                 {
                     report(new Progress(Phase.Checking, turn, cost));
                     var after = await desktop.LookAsync(ct);
-                    var check = await model.VerifyAsync(goal, history.ToString(), plan.Message, after, ct);
+                    var check = await model.VerifyAsync(goal, history.ToString(), plan.Message, after, turn <= ShortTask ? "low" : "medium", ct);
                     cost += check.Cost;
-                    log.Write("check", new { turn, check.Value.Complete, check.Value.Missing, check.Cost });
+                    log.Write("check", new { turn, check.Value.Complete, check.Value.Missing, check.Cost, check.Seconds, check.OutputTokens });
                     if (!_said.IsEmpty) continue;
                     if (check.Value.Complete)
                         return End(Ending.Finished, plan.Message);
@@ -203,6 +209,7 @@ public sealed class TaskRunner(IModel model, IDesktop desktop, IRunLog log, Limi
                     if (++rejected >= MaxRejectedClaims)
                         return End(Ending.Unconfirmed, T("Bittiği doğrulanamadı: ", "Could not confirm it is finished: ") + check.Value.Missing);
                     history.Hint($"You said the task is finished, but a check found it is not: {check.Value.Missing} Keep working.");
+                    effort.ThinkNext();
                 }
                 else if (plan.Status == "blocked")
                 {

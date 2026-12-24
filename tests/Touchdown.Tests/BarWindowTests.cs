@@ -189,6 +189,8 @@ public class BarWindowTests
                 ((RadioButton)window.FindName(section + "Section")).IsChecked = true;
                 Pump(60);
                 Assert.That(((StackPanel)window.FindName(section + "Panel")).Visibility, Is.EqualTo(Visibility.Visible));
+                var panel = (StackPanel)window.FindName(section + "Panel");
+                Assert.That(panel.Children.OfType<FrameworkElement>().Sum(c => c.DesiredSize.Height), Is.LessThanOrEqualTo(((FrameworkElement)panel.Parent).ActualHeight), section + " must fit");
                 if (!string.IsNullOrEmpty(folder)) Save((FrameworkElement)window.Content, Path.Combine(folder, $"settings-{section}-{language}.png"));
             }
             window.Close();

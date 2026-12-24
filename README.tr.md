@@ -14,6 +14,7 @@ Touchdown ekranın üstünde duran küçük bir çubuktur. İşi yazarsın veya 
 Bilgisayar kullanan ajanlar uzun işi yarıda bırakıp "bitti" diyebiliyor. Touchdown bu sorun için yapıldı:
 
 - **"Bitti" demek yetmez.** Ayrı bir kontrol yeni ekrana bakar. Kanıt yoksa iş sürer.
+- **Gerektiğinde düşünür.** İşe yarayan bir adımdan sonraki kolay adıma Haiku düşünmeden karar verir. Oyun hamlelerinde ve beklenmedik bir şeyden sonra yine düşünür. Ayarlar → Model bölümünden kapatılabilir.
 - **Beklemek ücretsiz.** Sayfa açılırken veya rakip düşünürken ekranı program izler, model çağrılmaz.
 - **Eski ekrana göre adım atılmaz.** Model düşünürken karşı taraf bir şey yaptıysa eskiyen adım atılır, yeniden karar verilir.
 - **Fare önce senin.** Tıklarken veya yazarken fareye ya da klavyeye dokunursan duraklar; Devam'a basınca veya "devam" deyince sürer. Yalnız o düşünürken bir şey yaptıysan ekrana yeniden bakar.

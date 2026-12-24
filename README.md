@@ -20,6 +20,7 @@ Touchdown is a small bar at the top of your screen. Type or say a task; it looks
 Agents tend to stop halfway through long tasks and call them done. Touchdown is built around that problem:
 
 - **A claim is not proof.** When the model says it is finished, a separate check looks at a fresh screen. No proof, no end.
+- **Thinks only when needed.** After a step that worked, Haiku decides the next easy one without thinking. Moves in a game and steps after a surprise still get thought. You can turn this off in Settings → Model.
 - **Waiting is free.** While a page loads or an opponent thinks, the program watches the screen itself without asking the model.
 - **No steps for an old screen.** If the other side acted while the model was thinking, the outdated step is dropped and decided again.
 - **Your mouse comes first.** Touch the mouse or keyboard while it clicks or types and it pauses until you press Continue or say "continue". If you only did something while it was thinking, it looks at the screen again.
