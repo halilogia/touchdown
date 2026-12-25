@@ -14,8 +14,8 @@ public partial class SettingsWindow : Window
     [
         ("anthropic/claude-haiku-5.5", "Haiku 5.5", "Günlük işler için, ucuz", "For everyday tasks, cheap"),
         ("openai/gpt-6.1-terra", "GPT-6.1 Terra", "Oyunlar için, daha pahalı", "For games, costs more"),
-        ("deepseek/deepseek-v4.1-flash-1214", "DeepSeek V4.1", "Henüz denenmedi", "Not tried yet"),
-        ("meta/muse-ember-1.1", "Muse Ember 1.1", "Henüz denenmedi", "Not tried yet")
+        ("deepseek/deepseek-v4.1-flash-1214", "DeepSeek V4.1", "Çok ucuz, oyunlarda zayıf", "Very cheap, weak in games"),
+        ("meta/muse-ember-1.1", "Muse Ember 1.1", "Ucuz, oyunlarda Haiku gibi", "Cheap, like Haiku in games")
     ];
 
     private readonly Func<string, bool> _setShortcut;
