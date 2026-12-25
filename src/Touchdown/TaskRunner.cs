@@ -191,7 +191,7 @@ public sealed class TaskRunner(IModel model, IDesktop desktop, IRunLog log, Limi
                         changed = await desktop.WaitForChangeAsync(plan.WaitRegion, view, acted, plan.WaitForReply, limit, interrupt.Token);
                         noEffect = !changed && acted && plan.WaitForReply;
                         results.Add(changed ? "waited: the screen changed"
-                            : noEffect ? "nothing changed: your step had no effect, so it was probably not possible. In a game, check the rules for that piece and whether you clicked the right one"
+                            : noEffect ? "nothing changed: your step had no effect, so it was probably not possible. Check whether it is allowed here and whether you clicked the right thing"
                             : $"waited {limit.TotalSeconds:0} s: nothing changed");
                     }
                     catch (OperationCanceledException) when (!ct.IsCancellationRequested) { results.Add("stopped waiting, because the user said something"); }
