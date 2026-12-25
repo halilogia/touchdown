@@ -44,6 +44,13 @@ public class SpeechTests
     [TestCase("Devamını oku", false)]
     public void OnlyAPlainContinue_Resumes(string text, bool resumes) => Assert.That(SpokenWords.IsResume(text), Is.EqualTo(resumes));
 
+    [TestCase("Bu hamle becerinizi tehlikeye atıyor.", "", TestName = "Only the PC spoke, partly misheard")]
+    [TestCase("Bu hamle vezirinizi tehlikeye atıyor. Maçı analiz et artık", "Maçı analiz et artık", TestName = "The user spoke right after the PC")]
+    [TestCase("Bu hamle becerinizi tehlikeye atıyor. Vezirini korumayı unutma.", "korumayı unutma.", TestName = "A word both said may be lost, the rest stays")]
+    [TestCase("Vezirini korumayı unutma", "Vezirini korumayı unutma", TestName = "Only the user spoke")]
+    public void TheVoiceOfThePc_IsTakenOut(string heard, string own) =>
+        Assert.That(EchoText.Without(heard, "Bu hamle vezirinizi tehlikeye atıyor."), Is.EqualTo(own));
+
     /// <summary>Several remarks one after another through one microphone stream, as during a task.</summary>
     [Test]
     public async Task RealRecordings_AreSplitIntoRemarks()

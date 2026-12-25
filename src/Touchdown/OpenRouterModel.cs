@@ -41,7 +41,7 @@ public sealed class OpenRouterModel(HttpClient http, string apiKey, string model
         - Drawings of one turn replace those of earlier turns. For an ordinary task do not draw.
 
         Finishing:
-        - status is `continue` until every part of the task is done. One step or one move is not the task. A game is finished only at its result screen.
+        - status is `continue` until every part of the task is done. One step or one move is not the task. A game is finished only at its result screen. If you were to win and the result screen shows that you lost, the match is over all the same: report `finished` and say honestly that you lost and why. Play again only if the user asked for that.
         - `finished` needs proof visible on the screen or in your notes. `message` then tells the user the result in LANGUAGE.
         - You make the decisions. A hard or uncertain position is no reason to stop. `blocked` is only for things only the user can do: sign-in, password, captcha, payment.
         - Set next_is_hard when the next turn needs real thinking, such as choosing a move or comparing results.
@@ -52,7 +52,7 @@ public sealed class OpenRouterModel(HttpClient http, string apiKey, string model
         """;
 
     private const string CheckPrompt = """
-        You check whether a computer task is really finished. You did not do the work, and the claim may be wrong. Compare the task with the screenshot and the record. Every part of the task must be done and supported by the screenshot or by results in the record. What the user said during the work adds to the task: answering a question does not finish the work that was going on, unless the user ended it. One move of a game is not a finished game: it needs a result screen. For a task to read or judge something, the record must show under WHAT YOU READ that the asked part was really covered, and the claim must be about its content, not general words. Drawings and answers shown to the user never appear in the screenshot: for them the record is the proof, so only check that they answer the task and fit the screen. If anything is missing or unclear, it is not complete. Answer only by calling `verdict`.
+        You check whether a computer task is really finished. You did not do the work, and the claim may be wrong. Compare the task with the screenshot and the record. Every part of the task must be done and supported by the screenshot or by results in the record. What the user said during the work adds to the task: answering a question does not finish the work that was going on, unless the user ended it. One move of a game is not a finished game: it needs a result screen. When the task was to win and the result screen shows a loss or a draw, the task is over: it is complete if the claim says so honestly, and not complete if the claim hides it. For a task to read or judge something, the record must show under WHAT YOU READ that the asked part was really covered, and the claim must be about its content, not general words. Drawings and answers shown to the user never appear in the screenshot: for them the record is the proof, so only check that they answer the task and fit the screen. If anything is missing or unclear, it is not complete. Answer only by calling `verdict`.
         """;
 
     private static readonly JsonNode ActTool = JsonNode.Parse("""
@@ -96,6 +96,16 @@ public sealed class OpenRouterModel(HttpClient http, string apiKey, string model
     private string SupportedEffort(string effort) =>
         effort == "medium" && modelId.StartsWith("deepseek/", StringComparison.Ordinal) ? "high" : effort;
 
+    /// <summary>
+    /// GPT-5.6 and later charge extra for keeping a prompt. Left alone they keep the screen of every step too, which is
+    /// never read again, so only the fixed instructions are marked.
+    /// </summary>
+    private bool CachesOnRequest => modelId.StartsWith("openai/gpt-6", StringComparison.Ordinal);
+
+    private JsonNode SystemContent(string text) => CachesOnRequest
+        ? new JsonArray(new JsonObject { ["type"] = "text", ["text"] = text, ["prompt_cache_breakpoint"] = new JsonObject { ["mode"] = "explicit" } })
+        : JsonValue.Create(text);
+
     // Google's copy of Muse Ember garbles field names ("idcause" for "id"), so clicks lose their place. Meta's own does not.
     private static JsonObject? ProviderChoice(string modelId) =>
         modelId.StartsWith("meta/muse-ember", StringComparison.Ordinal) ? new JsonObject { ["ignore"] = new JsonArray("google-vertex") } : null;
@@ -135,7 +145,7 @@ public sealed class OpenRouterModel(HttpClient http, string apiKey, string model
                 // Without thinking the model may forget the tool, so it is required then.
                 ["tool_choice"] = quick ? new JsonObject { ["type"] = "function", ["function"] = new JsonObject { ["name"] = tool["function"]!["name"]!.GetValue<string>() } } : "auto",
                 ["messages"] = new JsonArray(
-                    new JsonObject { ["role"] = "system", ["content"] = InLanguage(system) },
+                    new JsonObject { ["role"] = "system", ["content"] = SystemContent(InLanguage(system)) },
                     new JsonObject
                     {
                         ["role"] = "user",
@@ -150,6 +160,7 @@ public sealed class OpenRouterModel(HttpClient http, string apiKey, string model
             };
 
             if (ProviderChoice(modelId) is { } provider) body["provider"] = provider;
+            if (CachesOnRequest) body["prompt_cache_options"] = new JsonObject { ["mode"] = "explicit" };
 
             string answeredBy = "", answer = "";
             try

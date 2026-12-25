@@ -27,11 +27,11 @@ internal sealed class SpeechRecognizer : IDisposable
     }
 
     /// <param name="duringTask">Short remarks end sooner, and long silence is normal.</param>
-    public Utterance Begin(bool duringTask = false) => new(_recognizer, duringTask);
+    public Utterance Begin(bool duringTask = false, int sampleRate = SampleRate) => new(_recognizer, duringTask, sampleRate);
     public void Dispose() => _recognizer.Dispose();
 
     /// <summary>One spoken task.</summary>
-    internal sealed class Utterance(OnlineRecognizer recognizer, bool duringTask) : IDisposable
+    internal sealed class Utterance(OnlineRecognizer recognizer, bool duringTask, int sampleRate) : IDisposable
     {
         private const float TargetPeak = 0.5f, MaxGain = 8f;
         private readonly OnlineStream _stream = recognizer.CreateStream();
@@ -47,18 +47,18 @@ internal sealed class SpeechRecognizer : IDisposable
             float loudest = 0;
             foreach (var s in samples) loudest = Math.Max(loudest, Math.Abs(s));
             // Quiet microphones lose words, so speech is raised toward one level using the recent peak.
-            _peak = Math.Max(Math.Max(loudest, _peak * MathF.Pow(0.97f, (float)samples.Length / SampleRate)), 0.02f);
+            _peak = Math.Max(Math.Max(loudest, _peak * MathF.Pow(0.97f, (float)samples.Length / sampleRate)), 0.02f);
             float gain = Math.Min(MaxGain, TargetPeak / _peak);
             Level = Math.Min(1, loudest * gain / TargetPeak);
-            _stream.AcceptWaveform(SampleRate, Array.ConvertAll(samples, s => s * gain));
+            _stream.AcceptWaveform(sampleRate, Array.ConvertAll(samples, s => s * gain));
             bool newText = Decode();
-            End.Add((double)samples.Length / SampleRate, loudest > _peak * 0.2f, newText, Text.Length > 0);
+            End.Add((double)samples.Length / sampleRate, loudest > _peak * 0.2f, newText, Text.Length > 0);
         }
 
         public string Finish()
         {
             // The model hears ahead before it writes; without silence at the end the last word is lost.
-            _stream.AcceptWaveform(SampleRate, new float[2 * SampleRate]);
+            _stream.AcceptWaveform(sampleRate, new float[2 * sampleRate]);
             _stream.InputFinished();
             Decode();
             return Text;

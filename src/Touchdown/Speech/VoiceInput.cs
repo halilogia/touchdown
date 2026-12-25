@@ -47,28 +47,37 @@ internal sealed class VoiceInput : IDisposable
     public async Task FollowAsync(SpeechModel model, Action<string> said, CancellationToken cancel)
     {
         var sound = Channel.CreateUnbounded<float[]>();
+        var played = Channel.CreateUnbounded<float[]>();
         using var microphone = Record(sound.Writer);
+        using var speakers = PlayedSpeech.Record(played.Writer);
         try
         {
             var recognizer = await LoadAsync(model).WaitAsync(cancel);
-            await Task.Run(() => SplitAsync(recognizer, sound.Reader, said, cancel), cancel);
+            using var own = speakers is null ? null : new PlayedSpeech(recognizer, played.Reader, speakers.WaveFormat.SampleRate);
+            await Task.Run(() => SplitAsync(recognizer, sound.Reader, said, cancel, own), CancellationToken.None);
         }
         catch (OperationCanceledException) { }
         catch (MmException error) { throw new InvalidOperationException(T("Mikrofon bağlantısı kesildi.", "The microphone was disconnected."), error); }
         finally { microphone.StopRecording(); }
     }
 
-    internal static async Task SplitAsync(SpeechRecognizer recognizer, ChannelReader<float[]> sound, Action<string> said, CancellationToken cancel)
+    internal static async Task SplitAsync(SpeechRecognizer recognizer, ChannelReader<float[]> sound, Action<string> said, CancellationToken cancel, PlayedSpeech? played = null)
     {
         var remark = recognizer.Begin(duringTask: true);
+        double length = 0;
         try
         {
             await foreach (var piece in sound.ReadAllAsync(cancel))
             {
+                double seconds = (double)piece.Length / SpeechRecognizer.SampleRate;
+                length += seconds;
+                played?.Advance(seconds);
                 remark.Feed(piece);
+                // A plain stop always counts, even if the PC said it.
                 if (remark.End.TextSettled && SpokenWords.IsStop(remark.Text)) said(remark.Text);
                 else if (!remark.End.Reached) continue;
-                else if (remark.Text.Length > 0) said(remark.Finish());
+                else if (remark.Text.Length > 0 && EchoText.Without(remark.Finish(), played?.During(length) ?? "") is { Length: > 0 } own) said(own);
+                length = 0;
                 remark.Dispose();
                 remark = recognizer.Begin(duringTask: true);
             }

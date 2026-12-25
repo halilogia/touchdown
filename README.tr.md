@@ -59,7 +59,7 @@ Gördüğün bir şeyi sor, örneğin "boyutu nereden değiştiririm?". Senin ye
 
 Türkçe: **Powered by mihu** ([turkish-stt-66m-v2](https://huggingface.co/mihuai/turkish-stt-66m-v2), mihu Community License). İngilizce: Banafo'nun [Kroko ASR](https://huggingface.co/Banafo/Kroko-ASR) topluluk modeli (CC BY-SA). Modeller bu depoda bulunmaz.
 
-**Çalışırken de dinler**, işi yazarak başlatsan bile; yeter ki dilinin konuşma modeli inmiş olsun. Bir tuşa basmadan konuş. "Bu sefer d4 oyna" dersen model düşünmeyi bırakır, sözünü okur ve yönünü değiştirir. Yalnız "dur" dersen modele sormadan hemen durur. Dinlemenin maliyeti yoktur. Başkasını veya bir videoyu da duyabilir; mikrofon düğmesi kapatıp açar.
+**Çalışırken de dinler**, işi yazarak başlatsan bile; yeter ki dilinin konuşma modeli inmiş olsun. Bir tuşa basmadan konuş. "Bu sefer d4 oyna" dersen model düşünmeyi bırakır, sözünü okur ve yönünü değiştirir. Yalnız "dur" dersen modele sormadan hemen durur. Dinlemenin maliyeti yoktur. Bilgisayarın kendi çaldığı konuşma (video, oyun koçu) da bu bilgisayarda yazıya çevrilip duyduklarından çıkarılır; saklanmaz ve gönderilmez. Odadaki başkasını yine duyabilir; mikrofon düğmesi kapatıp açar.
 
 ## Gizlilik ve güvenlik
 
