@@ -79,13 +79,13 @@ public class TaskRunnerTests
     }
 
     [Test]
-    public async Task IdleTurns_RaiseEffort_UntilFiveStepsWorked()
+    public async Task IdleTurns_RaiseEffortAndKeepIt()
     {
         var idle = Turn("continue");
         var act = Turn("continue", Click);
-        var model = new FakeModel([idle, act, idle, act, act, act, act, act, act, Turn("finished")], true);
+        var model = new FakeModel([idle, act, idle, act, act, Turn("finished")], true);
         await Run(model);
-        Assert.That(model.Efforts, Is.EqualTo(new[] { "low", "medium", "low", "medium", "medium", "medium", "medium", "medium", "low", "low" }));
+        Assert.That(model.Efforts, Is.EqualTo(new[] { "low", "medium", "low", "medium", "medium", "medium" }));
     }
 
     [Test]

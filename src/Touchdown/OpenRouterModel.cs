@@ -89,9 +89,8 @@ public sealed class OpenRouterModel(HttpClient http, string apiKey, string model
     public Task<Reply<Verdict>> VerifyAsync(string goal, string history, string claim, ScreenView view, string effort, CancellationToken ct) =>
         AskAsync(CheckPrompt, $"TASK:\n{goal}\n\nCLAIM:\n{claim}\n\nRECORD:\n{history}\n{Describe(view)}", view, VerdictTool, effort, PlanReader.ReadVerdict, ct);
 
-    /// <summary>Whether thinking can be turned off for single steps. Tried with Haiku and GPT-6.1 Terra only.</summary>
-    public static bool CanSkipThinking(string modelId) => 
-        modelId.StartsWith("anthropic/claude-haiku-5", StringComparison.Ordinal) || modelId.StartsWith("openai/gpt-6.1-terra", StringComparison.Ordinal);
+    /// <summary>Whether thinking can be turned off for single steps. Haiku only: GPT-6.1 Terra played a real game much worse without thinking.</summary>
+    public static bool CanSkipThinking(string modelId) =>  modelId.StartsWith("anthropic/claude-haiku-5", StringComparison.Ordinal);
 
     // DeepSeek on OpenRouter knows none, low, high and max, but not medium.
     private string SupportedEffort(string effort) =>
