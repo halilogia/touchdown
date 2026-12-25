@@ -120,7 +120,7 @@ internal sealed class HiddenChrome : IAsyncDisposable
         if (!_process.HasExited) _process.Kill(entireProcessTree: true);
         await _process.WaitForExitAsync();
         _process.Dispose();
-        for (int attempt = 0; attempt < 10; attempt++)
+        for (int attempt = 0; attempt < 50; attempt++)
         {
             try { Directory.Delete(_profile, true); return; }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { await Task.Delay(200); }
