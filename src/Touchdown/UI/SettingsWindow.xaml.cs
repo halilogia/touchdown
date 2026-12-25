@@ -10,11 +10,12 @@ namespace Touchdown.UI;
 /// <summary>Edits the settings. <see cref="Result"/> holds them after Save; closing any other way changes nothing.</summary>
 public partial class SettingsWindow : Window
 {
-    private static readonly (string Id, string Name, bool Tried)[] Models =
+    private static readonly (string Id, string Name, string Turkish, string English)[] Models =
     [
-        ("anthropic/claude-haiku-5.5", "Haiku 5.5", true),
-        ("deepseek/deepseek-v4.1-flash-1214", "DeepSeek V4.1", false),
-        ("meta/muse-ember-1.1", "Muse Ember 1.1", false)
+        ("anthropic/claude-haiku-5.5", "Haiku 5.5", "Günlük işler için, ucuz", "For everyday tasks, cheap"),
+        ("openai/gpt-6.1-terra", "GPT-6.1 Terra", "Oyunlar için, daha pahalı", "For games, costs more"),
+        ("deepseek/deepseek-v4.1-flash-1214", "DeepSeek V4.1", "Henüz denenmedi", "Not tried yet"),
+        ("meta/muse-ember-1.1", "Muse Ember 1.1", "Henüz denenmedi", "Not tried yet")
     ];
 
     private readonly Func<string, bool> _setShortcut;
@@ -67,12 +68,12 @@ public partial class SettingsWindow : Window
         AutomationProperties.SetName(ModelBox, "Model");
         AutomationProperties.SetName(BudgetBox, BudgetLabel.Text);
 
-        foreach (var (id, name, tried) in Models)
+        foreach (var (id, name, turkish, english) in Models)
         {
             var content = new StackPanel();
             content.Children.Add(new TextBlock { Text = name, FontWeight = FontWeights.SemiBold });
-            content.Children.Add(new TextBlock { Text = tried ? T("Denendi, önerilen", "Tried, recommended") : T("Henüz denenmedi", "Not tried yet"), FontSize = 12, Foreground = (System.Windows.Media.Brush)FindResource("Quiet") });
-            var card = new RadioButton { GroupName = "Model", Tag = id, Content = content, Margin = new Thickness(4, 0, 4, 0), Style = (Style)FindResource("Card") };
+            content.Children.Add(new TextBlock { Text = T(turkish, english), FontSize = 12, Foreground = (System.Windows.Media.Brush)FindResource("Quiet") });
+            var card = new RadioButton { GroupName = "Model", Tag = id, Content = content, Margin = new Thickness(4, 0, 4, 8), Style = (Style)FindResource("Card") };
             AutomationProperties.SetName(card, name);
             card.Click += (_, _) => ModelBox.Text = id;
             Cards.Children.Add(card);

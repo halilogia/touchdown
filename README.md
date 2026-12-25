@@ -21,6 +21,7 @@ Agents tend to stop halfway through long tasks and call them done. Touchdown is 
 
 - **A claim is not proof.** When the model says it is finished, a separate check looks at a fresh screen. No proof, no end.
 - **Thinks only when needed.** After a step that worked, Haiku decides the next easy one without thinking. Moves in a game and steps after a surprise still get thought. You can turn this off in Settings → Model.
+- **A stronger model for games.** Haiku 5.5 is the default. GPT-6.1 Terra is one click away in Settings → Model: in one run each of five strategy games from skydive-game-bench, Terra passed 4 ($0.34) and Haiku 1 ($0.18).
 - **Remembers what it reads.** In a long page or chat it writes down what each screen says before scrolling on, and answers from all of it.
 - **Waiting is free.** While a page loads or an opponent thinks, the program watches the screen itself without asking the model.
 - **No steps for an old screen.** If the other side acted while the model was thinking, the outdated step is dropped and decided again.

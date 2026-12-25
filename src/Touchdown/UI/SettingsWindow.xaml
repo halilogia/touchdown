@@ -1,7 +1,7 @@
 <Window x:Class="Touchdown.UI.SettingsWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Icon="/Touchdown;component/touchdown.ico" Width="680" Height="440" WindowStyle="None" ResizeMode="NoResize"
+        Icon="/Touchdown;component/touchdown.ico" Width="680" Height="510" WindowStyle="None" ResizeMode="NoResize"
         AllowsTransparency="True" Background="Transparent" Topmost="True" ShowInTaskbar="False"
         FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="14" Foreground="#F3F1EC" TextOptions.TextFormattingMode="Display">
     <Window.Resources>
@@ -44,7 +44,7 @@
                         <TextBlock x:Name="KeyLabel" TextWrapping="Wrap"/>
                         <PasswordBox x:Name="KeyBox" Style="{StaticResource Input}" CaretBrush="{StaticResource Amber}" Margin="0,6,0,14"/>
                         <TextBlock Text="Model" Margin="0,0,0,6"/>
-                        <UniformGrid x:Name="Cards" Rows="1" Margin="-4,0,-4,8"/>
+                        <UniformGrid x:Name="Cards" Columns="2" Margin="-4,0,-4,2"/>
                         <TextBlock x:Name="ModelLabel" Foreground="{StaticResource Quiet}" FontSize="12"/>
                         <TextBox x:Name="ModelBox" Style="{StaticResource Input}" CaretBrush="{StaticResource Amber}" Margin="0,4,0,12" TextChanged="OnModelTyped"/>
                         <DockPanel>
