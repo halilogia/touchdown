@@ -242,8 +242,7 @@ public partial class BarWindow : Window, IUserSurface
         bool on = _following is not null;
         MicButton.Foreground = on ? (Brush)FindResource("Amber") : Foreground;
         Label(MicButton, on ? T("Dinliyorum; kapatmak için tıkla", "Listening; click to turn off") : T("Çalışırken beni dinle", "Listen while working"));
-        var stop = Speech == SpeechModel.Turkish ? "dur" : "stop";
-        ShowHeard(on ? T($"Dinliyorum: ekleme yapabilir veya \"{stop}\" diyebilirsin.", $"Listening: add something, or say \"{stop}\" to stop.") : "");
+        ShowHeard("");
     }
 
     private void ShowHeard(string text)
