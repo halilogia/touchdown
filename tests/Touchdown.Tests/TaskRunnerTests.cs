@@ -109,6 +109,17 @@ public class TaskRunnerTests
         Assert.That(model.Efforts, Is.EqualTo(new[] { "low", "quick", "quick", "low", "low", "medium", "quick", "low", "quick" }));
     }
 
+    [Test]
+    public async Task OnlyPausing_CountsAsWatching_AndIsNeverOutdated()
+    {
+        // A game with a clock: the screen changes all the time, and the model did nothing but pause.
+        var pause = Turn("continue", new AgentAction("pause", Amount: 3000)) with { WaitForChange = true, WaitForReply = true, WaitRegion = new Region(0, 0, 50, 50) };
+        var model = new FakeModel([pause, pause, Turn("continue", Click), Turn("finished")], true);
+        await new TaskRunner(model, new FakeDesktop { Changed = true, Targets = new([false]) }, new NoLog(), new Limits(), _ => { }).RunAsync("oyna", default);
+        Assert.That(model.Histories[1], Does.Not.Contain("only watched"));
+        Assert.That(model.Histories[2], Does.Contain("only watched for 2 turns"));
+    }
+
     private sealed class FakeService(params string[] answers) : HttpMessageHandler
     {
         private readonly Queue<string> _answers = new(answers);

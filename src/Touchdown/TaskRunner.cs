@@ -58,6 +58,7 @@ public sealed class TaskRunner(IModel model, IDesktop desktop, IRunLog log, Limi
 
     private const int MaxRejectedClaims = 4;
     private const int MaxIdleTurns = 8;
+    private const int MaxWatchingTurns = 2;
     private const int ShortTask = 3; // turns; there is little in it that could be missing
 
     public async Task<RunResult> RunAsync(string goal, CancellationToken ct)
@@ -66,7 +67,7 @@ public sealed class TaskRunner(IModel model, IDesktop desktop, IRunLog log, Limi
         var history = new TaskHistory();
         var effort = new EffortPolicy(QuickSteps);
         double cost = 0;
-        int turn = 0, rejected = 0, idle = 0;
+        int turn = 0, rejected = 0, idle = 0, watching = 0;
         bool gaveUpBefore = false, askedAgain = false;
         Region? watched = null;
 
@@ -125,7 +126,7 @@ public sealed class TaskRunner(IModel model, IDesktop desktop, IRunLog log, Limi
                 log.Write("turn", new { turn, effort = used, reply.Seconds, reply.OutputTokens, reply.Cost, reply.Provider, reply.Problems, view.Window, elements = view.Elements.Count, plan });
 
                 // The other side may have acted while the model was thinking; a step for the old position would be wrong.
-                if (!askedAgain && plan.Actions.Count > 0 && ((watched is not null && desktop.ChangedSinceLook(watched, view)) || desktop.TargetsChanged(plan.Actions, view)))
+                if (!askedAgain && plan.Actions.Any(UsesInput) && ((watched is not null && desktop.ChangedSinceLook(watched, view)) || desktop.TargetsChanged(plan.Actions, view)))
                 {
                     askedAgain = true;
                     log.Write("outdated", new { turn });
@@ -141,7 +142,7 @@ public sealed class TaskRunner(IModel model, IDesktop desktop, IRunLog log, Limi
                 {
                     ct.ThrowIfCancellationRequested();
                     if (!_said.IsEmpty) { results.Add("the rest was not done, because the user said something new"); break; }
-                    bool usesInput = !Drawing.IsKind(action.Op) && action.Op is not ("clear" or "pause");
+                    bool usesInput = UsesInput(action);
                     // The user may have changed the screen this step was meant for, or is still using the mouse.
                     if (usesInput && Volatile.Read(ref _touches) != touches) { results.Add("the rest was not done, because the user used the mouse or keyboard"); userActed = true; break; }
                     using var hands = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -156,7 +157,7 @@ public sealed class TaskRunner(IModel model, IDesktop desktop, IRunLog log, Limi
                     }
                     finally { _hands = null; }
                     results.Add($"{Describe(action)} -> {(result.Ok ? "ok" : "FAILED: " + result.Detail)}");
-                    acted |= result.Ok;
+                    acted |= result.Ok && action.Op != "pause"; // a pause moves nothing forward
                     if (!result.Ok) { failed = true; break; }
                 }
 
@@ -192,6 +193,7 @@ public sealed class TaskRunner(IModel model, IDesktop desktop, IRunLog log, Limi
                 history.Add(plan, results);
                 effort.Record(used, (acted && !failed) || changed, plan.NextIsHard, plan.WaitForReply || plan.Actions.Any(a => a.Op == "scroll"));
                 idle = acted || changed ? 0 : idle + 1;
+                watching = acted ? 0 : watching + 1;
 
                 if (failed || !_said.IsEmpty)
                     continue;
@@ -226,6 +228,9 @@ public sealed class TaskRunner(IModel model, IDesktop desktop, IRunLog log, Limi
                         return End(Ending.Unconfirmed, T($"{MaxIdleTurns} adım boyunca hiçbir şey ilerlemedi.", $"Nothing moved forward for {MaxIdleTurns} steps."));
                     if (idle > 0 && !plan.WaitForChange)
                         history.Hint("Your last turn did nothing. Take a real step now, or wait for a change if something else must happen first.");
+                    else if (watching >= MaxWatchingTurns)
+                        history.Hint($"You have only watched for {watching} turns. Go on waiting only if it is really somebody else's turn or something is loading. " +
+                                     "If the screen moves on by itself, such as in a game with a clock, take a useful step now.");
                 }
             }
         }
@@ -238,6 +243,9 @@ public sealed class TaskRunner(IModel model, IDesktop desktop, IRunLog log, Limi
             return End(Ending.Failed, error.Message);
         }
     }
+
+    /// <summary>True for steps that use the mouse, the keyboard or open something, not for drawings and pauses.</summary>
+    private static bool UsesInput(AgentAction a) => !Drawing.IsKind(a.Op) && a.Op is not ("clear" or "pause");
 
     private static string Describe(AgentAction a) => a.Op switch
     {
