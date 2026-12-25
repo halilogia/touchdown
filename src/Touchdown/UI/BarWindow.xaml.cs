@@ -326,7 +326,8 @@ public partial class BarWindow : Window, IUserSurface
                 { QuickSteps = _settings.QuickSteps && OpenRouterModel.CanSkipThinking(_settings.Model) };
             _runner = runner;
             ExpectHand();
-            if (spoken) SetFollowing(true);
+            // Typed tasks are listened to as well, but a speech model is never downloaded unasked.
+            if (Speech.IsInstalled) SetFollowing(true);
             var result = await Task.Run(() => runner.RunAsync(spoken ? goal + TaskRunner.SpokenNote : goal, stop.Token));
             ShowResult(result);
         }

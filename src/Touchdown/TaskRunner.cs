@@ -181,7 +181,7 @@ public sealed class TaskRunner(IModel model, IDesktop desktop, IRunLog log, Limi
                     continue;
                 }
 
-                bool changed = false;
+                bool changed = false, noEffect = false;
                 if (plan.WaitForChange && !failed && _said.IsEmpty)
                 {
                     report(new Progress(Phase.Waiting, turn, cost));
@@ -189,7 +189,10 @@ public sealed class TaskRunner(IModel model, IDesktop desktop, IRunLog log, Limi
                     try
                     {
                         changed = await desktop.WaitForChangeAsync(plan.WaitRegion, view, acted, plan.WaitForReply, limit, interrupt.Token);
-                        results.Add(changed ? "waited: the screen changed" : $"waited {limit.TotalSeconds:0} s: nothing changed");
+                        noEffect = !changed && acted && plan.WaitForReply;
+                        results.Add(changed ? "waited: the screen changed"
+                            : noEffect ? "nothing changed: your step had no effect, so it was probably not possible. In a game, check the rules for that piece and whether you clicked the right one"
+                            : $"waited {limit.TotalSeconds:0} s: nothing changed");
                     }
                     catch (OperationCanceledException) when (!ct.IsCancellationRequested) { results.Add("stopped waiting, because the user said something"); }
                 }
@@ -200,7 +203,7 @@ public sealed class TaskRunner(IModel model, IDesktop desktop, IRunLog log, Limi
 
                 log.Write("results", new { turn, results });
                 history.Add(plan, results);
-                effort.Record(used, (acted && !failed) || changed, plan.NextIsHard, plan.WaitForReply || plan.Actions.Any(a => a.Op == "scroll"));
+                effort.Record(used, (acted && !failed && !noEffect) || changed, plan.NextIsHard, plan.WaitForReply || plan.Actions.Any(a => a.Op == "scroll"));
                 idle = acted || changed ? 0 : idle + 1;
                 watching = acted ? 0 : watching + 1;
 

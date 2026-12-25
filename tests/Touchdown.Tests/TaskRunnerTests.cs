@@ -182,6 +182,17 @@ public class TaskRunnerTests
     }
 
     [Test]
+    public async Task AMoveThatChangesNothing_IsNotWaitedForLong()
+    {
+        // An illegal chess move: the board stayed the same and the program waited 15 seconds, twice.
+        var board = new byte[ScreenWatch.GridWidth * ScreenWatch.GridHeight];
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        bool changed = await ScreenWatch.WaitForReplyAsync(() => board, TimeSpan.FromSeconds(15), TimeSpan.FromMilliseconds(400), default, board);
+        Assert.That(changed, Is.False);
+        Assert.That(clock.Elapsed, Is.LessThan(TimeSpan.FromSeconds(6)));
+    }
+
+    [Test]
     public async Task Budget_StopsTheTask()
     {
         var result = await Run(new FakeModel(Enumerable.Repeat(Turn("continue", Click), 10)), new Limits(Dollars: 0.03));

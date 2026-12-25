@@ -67,7 +67,7 @@ Speak **Turkish or English**; the TR/EN button on the bar switches. Speech recog
 
 Turkish: **Powered by mihu** ([turkish-stt-66m-v2](https://huggingface.co/mihuai/turkish-stt-66m-v2), mihu Community License). English: [Kroko ASR](https://huggingface.co/Banafo/Kroko-ASR) community model by Banafo (CC BY-SA). The models are not part of this repository.
 
-**While it works, it keeps listening** if you started the task by voice. Say "play d4 this time" and the model stops thinking, reads your words and changes course. Say only "stop" and it stops at once, without asking a model. Listening costs nothing. It can also pick up other people or a video; the microphone button turns it off or on.
+**While it works, it keeps listening**, also when you typed the task, as long as the speech model of your language is installed. Just talk, there is nothing to press. Say "play d4 this time" and the model stops thinking, reads your words and changes course. Say only "stop" and it stops at once, without asking a model. Listening costs nothing. It can also pick up other people or a video; the microphone button turns it off or on.
 
 ## Privacy and safety
 

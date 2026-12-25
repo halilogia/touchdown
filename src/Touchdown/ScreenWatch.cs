@@ -26,10 +26,13 @@ public static class ScreenWatch
     /// <summary>How long an answer to the agent's own step is waited for before the model looks again.</summary>
     public static readonly TimeSpan ReplyTime = TimeSpan.FromSeconds(5);
 
+    /// <summary>A step that changed nothing after this long had no effect, so there is no answer to wait for.</summary>
+    public static readonly TimeSpan OwnChangeTime = TimeSpan.FromSeconds(4);
+
     /// <summary>Waits for the agent's own change and then for the answer to it, such as an opponent's move.</summary>
     public static async Task<bool> WaitForReplyAsync(Func<byte[]> grab, TimeSpan limit, TimeSpan rest, CancellationToken ct, byte[]? seen, int intervalMs = 150)
     {
-        if (!await WaitAsync(grab, limit, rest, ct, intervalMs, seen)) return false;
+        if (!await WaitAsync(grab, limit < OwnChangeTime ? limit : OwnChangeTime, rest, ct, intervalMs, seen)) return false;
         // Both changes may already have come together, so this second wait is short and its result does not matter.
         await WaitAsync(grab, limit < ReplyTime ? limit : ReplyTime, rest, ct, intervalMs);
         return true;
