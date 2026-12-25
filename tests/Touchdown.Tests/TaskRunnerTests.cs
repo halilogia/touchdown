@@ -79,13 +79,13 @@ public class TaskRunnerTests
     }
 
     [Test]
-    public async Task IdleTurns_RaiseEffortAndKeepIt()
+    public async Task IdleTurns_RaiseEffort_UntilFiveStepsWorked()
     {
         var idle = Turn("continue");
         var act = Turn("continue", Click);
-        var model = new FakeModel([idle, act, idle, act, act, Turn("finished")], true);
+        var model = new FakeModel([idle, act, idle, act, act, act, act, act, act, Turn("finished")], true);
         await Run(model);
-        Assert.That(model.Efforts, Is.EqualTo(new[] { "low", "medium", "low", "medium", "medium", "medium" }));
+        Assert.That(model.Efforts, Is.EqualTo(new[] { "low", "medium", "low", "medium", "medium", "medium", "medium", "medium", "low", "low" }));
     }
 
     [Test]
@@ -140,6 +140,16 @@ public class TaskRunnerTests
         await model.DecideAsync("iş", "", new ScreenView([], 100, 100, "test", []), EffortPolicy.Quick, default);
         Assert.That(service.Bodies[0], Does.Contain("\"reasoning\":{\"enabled\":false}").And.Contain("\"tool_choice\":{"));
         Assert.That(service.Bodies[1], Does.Contain("\"reasoning\":{\"effort\":\"low\"}").And.Contain("\"tool_choice\":\"auto\""));
+    }
+
+    [TestCase(7, 1, 7)]
+    [TestCase(null, 2, 30)]
+    [TestCase(900, 1, 60)]
+    public void ARequestLimit_IsWaitedFor(int? asked, int attempt, int expected)
+    {
+        using var response = new HttpResponseMessage(System.Net.HttpStatusCode.TooManyRequests);
+        if (asked is int seconds) response.Headers.RetryAfter = new(TimeSpan.FromSeconds(seconds));
+        Assert.That(OpenRouterModel.LimitPause(response, attempt), Is.EqualTo(TimeSpan.FromSeconds(expected)));
     }
 
     [Test]

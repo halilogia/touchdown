@@ -54,7 +54,7 @@ public partial class SettingsWindow : Window
         KeyLabel.Text = KeyStore.Load() is null ? T("OpenRouter anahtarı", "OpenRouter key") : T("OpenRouter anahtarı (kayıtlı; değiştirmek için yenisini yapıştır)", "OpenRouter key (saved; paste a new one to change it)");
         ModelLabel.Text = T("Seçili model; başka bir OpenRouter modelinin adını da yazabilirsin", "Chosen model; you can also type the name of another OpenRouter model");
         BudgetLabel.Text = T("İş başına en fazla (dolar)", "Most per task (dollars)");
-        QuickBox.Content = T("Kolay adımlarda düşünmeden ilerle (daha hızlı, yalnız Haiku)", "Do easy steps without thinking (faster, Haiku only)");
+        QuickBox.Content = T("Kolay adımlarda düşünmeden ilerle (daha hızlı, yalnız Haiku ve Terra)", "Do easy steps without thinking (faster, Haiku and Terra only)");
         SpeechLabel.Text = T("Hangi dilde konuşacaksın?", "Which language will you speak?");
         SpeechText.Text = T("Sesin bu bilgisayarda yazıya çevrilir. Seçtiğin dilin dosyası (68 MB) ilk kullanımda bir kez iner.\n\nTürkçe: ", "Your speech is turned into text on this PC. The file of a language (68 MB) is downloaded once, when you first use it.\n\nTurkish: ")
             + SpeechModel.Turkish.Credit + T("\nİngilizce: ", "\nEnglish: ") + SpeechModel.English.Credit;

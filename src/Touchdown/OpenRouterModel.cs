@@ -89,8 +89,9 @@ public sealed class OpenRouterModel(HttpClient http, string apiKey, string model
     public Task<Reply<Verdict>> VerifyAsync(string goal, string history, string claim, ScreenView view, string effort, CancellationToken ct) =>
         AskAsync(CheckPrompt, $"TASK:\n{goal}\n\nCLAIM:\n{claim}\n\nRECORD:\n{history}\n{Describe(view)}", view, VerdictTool, effort, PlanReader.ReadVerdict, ct);
 
-    /// <summary>Whether thinking can be turned off for single steps. Tried with Haiku only.</summary>
-    public static bool CanSkipThinking(string modelId) => modelId.StartsWith("anthropic/claude-haiku-5", StringComparison.Ordinal);
+    /// <summary>Whether thinking can be turned off for single steps. Tried with Haiku and GPT-6.1 Terra only.</summary>
+    public static bool CanSkipThinking(string modelId) => 
+        modelId.StartsWith("anthropic/claude-haiku-5", StringComparison.Ordinal) || modelId.StartsWith("openai/gpt-6.1-terra", StringComparison.Ordinal);
 
     // DeepSeek on OpenRouter knows none, low, high and max, but not medium.
     private string SupportedEffort(string effort) =>
@@ -109,6 +110,15 @@ public sealed class OpenRouterModel(HttpClient http, string apiKey, string model
     // Google's copy of Muse Ember garbles field names ("idcause" for "id"), so clicks lose their place. Meta's own does not.
     private static JsonObject? ProviderChoice(string modelId) =>
         modelId.StartsWith("meta/muse-ember", StringComparison.Ordinal) ? new JsonObject { ["ignore"] = new JsonArray("google-vertex") } : null;
+
+    /// <summary>New OpenRouter accounts get about 20 requests a minute for some models. The next minute is waited for instead of ending the task.</summary>
+    internal static TimeSpan LimitPause(HttpResponseMessage response, int attempt)
+    {
+        var asked = response.Headers.RetryAfter?.Delta ?? TimeSpan.FromSeconds(attempt * 15);
+        return asked > LongestPause ? LongestPause : asked;
+    }
+
+    private static readonly TimeSpan LongestPause = TimeSpan.FromSeconds(60);
 
     private static string InLanguage(string text) => text.Replace("LANGUAGE", ForModel);
 
@@ -132,6 +142,7 @@ public sealed class OpenRouterModel(HttpClient http, string apiKey, string model
         for (int attempt = 1; attempt <= 3; attempt++)
         {
             bool badAnswer = false;
+            var pause = TimeSpan.FromSeconds(attempt * 2);
             // If a step without thinking fails for any reason, it is asked again the normal way.
             bool quick = effort == EffortPolicy.Quick && attempt == 1;
             var thinking = effort == EffortPolicy.Quick ? "low" : effort;
@@ -179,6 +190,7 @@ public sealed class OpenRouterModel(HttpClient http, string apiKey, string model
                 if (!response.IsSuccessStatusCode)
                 {
                     problem = $"OpenRouter {(int)response.StatusCode}: {json[..Math.Min(json.Length, 300)]}";
+                    if (response.StatusCode == HttpStatusCode.TooManyRequests) pause = LimitPause(response, attempt);
                     if (quick) badAnswer = (int)response.StatusCode is 400 or 404 or 422;
                     else if ((int)response.StatusCode is >= 400 and < 500 and not 408 and not 429)
                         throw new ModelException(problem);
@@ -215,7 +227,7 @@ public sealed class OpenRouterModel(HttpClient http, string apiKey, string model
             problems.Add($"{clock.Elapsed.TotalSeconds:0.0} s: {answeredBy} {problem} {(badAnswer ? answer[..Math.Min(answer.Length, MaxLoggedAnswer)] : "")}".TrimEnd());
             // Only a busy or unreachable service needs a pause; a bad answer can be asked again at once.
             if (attempt < 3 && !badAnswer)
-                await Task.Delay(TimeSpan.FromSeconds(attempt * 2), ct);
+                await Task.Delay(pause, ct);
         }
         throw new ModelException(problem, string.Join(" | ", problems));
     }

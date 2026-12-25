@@ -42,15 +42,15 @@ public sealed class WindowsDesktop(IUserSurface user) : IDesktop
     }
 
     public Task SettleAsync(CancellationToken ct) =>
-        ScreenWatch.WaitAsync(() => Grey(Bounds), TimeSpan.FromMilliseconds(900), TimeSpan.FromMilliseconds(300), ct);
+        ScreenWatch.WaitAsync(() => Grey(Bounds), TimeSpan.FromMilliseconds(500), TimeSpan.FromMilliseconds(150), ct, intervalMs: 50);
 
     public Task<bool> WaitForChangeAsync(Region? region, ScreenView view, bool afterActions, bool forReply, TimeSpan limit, CancellationToken ct)
     {
         var area = OnScreen(region, view);
-        var rest = TimeSpan.FromMilliseconds(400);
+        var rest = TimeSpan.FromMilliseconds(250);
         return afterActions && forReply
-            ? ScreenWatch.WaitForReplyAsync(() => Grey(area), limit, rest, ct, Seen(area))
-            : ScreenWatch.WaitAsync(() => Grey(area), limit, afterActions ? TimeSpan.FromMilliseconds(1000) : rest, ct, seen: Seen(area));
+            ? ScreenWatch.WaitForReplyAsync(() => Grey(area), limit, rest, ct, Seen(area), intervalMs: 80)
+            : ScreenWatch.WaitAsync(() => Grey(area), limit, afterActions ? TimeSpan.FromMilliseconds(600) : rest, ct, seen: Seen(area));
     }
 
     public bool ChangedSinceLook(Region region, ScreenView view)
