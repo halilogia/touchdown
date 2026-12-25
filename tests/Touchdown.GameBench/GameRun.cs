@@ -21,7 +21,7 @@ internal static class GameRun
         await using var chrome = await HiddenChrome.OpenAsync(new Uri(page).AbsoluteUri);
         await StartAsync(chrome, game);
 
-        using var http = new HttpClient();
+        using var http = new HttpClient(new ReplyLog(Path.Combine(folder, "replies.txt")));
         using var stop = new CancellationTokenSource();
         var runner = new TaskRunner(new OpenRouterModel(http, key, model), new PageDesktop(chrome), new BenchLog(folder), new Limits(Dollars: dollars), _ => { })
         {

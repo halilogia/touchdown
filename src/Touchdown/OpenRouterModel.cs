@@ -12,7 +12,7 @@ public sealed class OpenRouterModel(HttpClient http, string apiKey, string model
 {
     private const string Endpoint = "https://openrouter.ai/api/v1/chat/completions";
 
-    /// <summary>A normal quick turn is about 1000 tokens. One that runs away is cut and asked again.</summary>
+    /// <summary>A normal quick turn is about 1000 tokens. One that runs away is cut and asked again with more room.</summary>
     private const int LowEffortTokens = 3000;
 
     private const string PlanPrompt = """
@@ -121,7 +121,7 @@ public sealed class OpenRouterModel(HttpClient http, string apiKey, string model
             var body = new JsonObject
             {
                 ["model"] = modelId,
-                ["max_tokens"] = thinking == "low" ? LowEffortTokens : 16000,
+                ["max_tokens"] = thinking == "low" ? LowEffortTokens * attempt : 16000,
                 ["reasoning"] = quick ? new JsonObject { ["enabled"] = false } : new JsonObject { ["effort"] = SupportedEffort(thinking) },
                 ["usage"] = new JsonObject { ["include"] = true },
                 ["tools"] = new JsonArray(JsonNode.Parse(InLanguage(tool.ToJsonString()))!),

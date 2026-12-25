@@ -143,6 +143,25 @@ public class TaskRunnerTests
     }
 
     [Test]
+    public async Task AnAnswerCutWhileThinking_IsAskedAgainWithMoreRoom()
+    {
+        var service = new FakeService("""{"choices":[{"finish_reason":"length","message":{"content":""}}]}""",
+            """{"choices":[{"message":{"tool_calls":[{"function":{"name":"act","arguments":"{\"observation\":\"o\",\"actions\":[],\"status\":\"continue\"}"}}]}}]}""");
+        await new OpenRouterModel(new HttpClient(service), "test", "deepseek/test").DecideAsync("iş", "", new ScreenView([], 100, 100, "test", []), "low", default);
+        Assert.That(service.Bodies[0], Does.Contain("\"max_tokens\":3000"));
+        Assert.That(service.Bodies[1], Does.Contain("\"max_tokens\":6000"));
+    }
+
+    [Test]
+    public void StepsWithoutAStatus_Continue_ButAnEmptyAnswerIsRefused()
+    {
+        using var steps = System.Text.Json.JsonDocument.Parse("""{"observation":"o","actions":[{"op":"click","x":1,"y":2}]}""");
+        using var empty = System.Text.Json.JsonDocument.Parse("""{"observation":"o","actions":[]}""");
+        Assert.That(PlanReader.ReadPlan(steps.RootElement).Status, Is.EqualTo("continue"));
+        Assert.That(() => PlanReader.ReadPlan(empty.RootElement), Throws.TypeOf<FormatException>());
+    }
+
+    [Test]
     public async Task Budget_StopsTheTask()
     {
         var result = await Run(new FakeModel(Enumerable.Repeat(Turn("continue", Click), 10)), new Limits(Dollars: 0.03));

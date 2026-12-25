@@ -35,7 +35,8 @@ public static class PlanReader
                     a.TryGetProperty("id", out var id) && id.ValueKind == JsonValueKind.Number ? id.GetInt32() : null,
                     Text(a, "text"), (int)Number(a, "amount"), Flag(a, "risky")));
 
-        var status = Text(e, "status");
+        // Some models leave the status out while they send steps. Ending the task must always be said.
+        var status = !e.TryGetProperty("status", out _) && actions.Count > 0 ? "continue" : Text(e, "status");
         if (status is not ("continue" or "finished" or "blocked"))
             throw new FormatException("status");
         Region? region = e.TryGetProperty("wait_region", out var r) && r.ValueKind == JsonValueKind.Object
