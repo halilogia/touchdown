@@ -21,6 +21,7 @@
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Touchdown.Tests" />
+    <InternalsVisibleTo Include="Touchdown.GameBench" />
     <Using Include="System.IO" />
     <Using Include="System.Net.Http" />
     <Using Include="Touchdown.Texts" Static="true" />
