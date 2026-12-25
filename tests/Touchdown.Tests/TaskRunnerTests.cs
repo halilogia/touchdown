@@ -161,6 +161,26 @@ public class TaskRunnerTests
         Assert.That(() => PlanReader.ReadPlan(empty.RootElement), Throws.TypeOf<FormatException>());
     }
 
+    [TestCase("{\"op\":\"click\",\"idcause\":33}", false)]
+    [TestCase("{\"op\":\"click\",\"xaa\":1090,\"yax\":725}", false)]
+    [TestCase("{\"op\":\"scroll\",\"amountm\":4}", false)]
+    [TestCase("{\"op\":\"click\",\"id\":33}", true)]
+    [TestCase("{\"op\":\"click\",\"x\":0,\"y\":5}", true)]
+    [TestCase("{\"op\":\"key\",\"text\":\"enter\"}", true)]
+    public void AStepWithoutAPlace_IsRefused(string step, bool good)
+    {
+        // Muse Ember on Google garbled the names, and the program clicked the corner of the screen instead.
+        using var plan = System.Text.Json.JsonDocument.Parse($"{{\"observation\":\"o\",\"status\":\"continue\",\"actions\":[{step}]}}");
+        Assert.That(() => PlanReader.ReadPlan(plan.RootElement), good ? Throws.Nothing : Throws.TypeOf<FormatException>());
+    }
+
+    [Test]
+    public void AScrollAfterAMove_HappensWhereThePointerIs()
+    {
+        using var plan = System.Text.Json.JsonDocument.Parse("{\"observation\":\"o\",\"status\":\"continue\",\"actions\":[{\"op\":\"move\",\"x\":1090,\"y\":400},{\"op\":\"scroll\",\"amount\":4}]}");
+        Assert.That(PlanReader.ReadPlan(plan.RootElement).Actions[1], Is.EqualTo(new AgentAction("scroll", 1090, 400, Text: "", Amount: 4)));
+    }
+
     [Test]
     public async Task Budget_StopsTheTask()
     {

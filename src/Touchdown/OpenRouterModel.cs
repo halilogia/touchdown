@@ -15,6 +15,9 @@ public sealed class OpenRouterModel(HttpClient http, string apiKey, string model
     /// <summary>A normal quick turn is about 1000 tokens. One that runs away is cut and asked again with more room.</summary>
     private const int LowEffortTokens = 3000;
 
+    /// <summary>How much of an unreadable answer goes into the log, to see later what was wrong with it.</summary>
+    private const int MaxLoggedAnswer = 400;
+
     private const string PlanPrompt = """
         You operate a Windows PC for the user, turn by turn, until their task is completely finished. Each turn you get one fresh screenshot, a list of elements, your own notes and what you did before. Answer only by calling `act`.
 
@@ -93,6 +96,10 @@ public sealed class OpenRouterModel(HttpClient http, string apiKey, string model
     private string SupportedEffort(string effort) =>
         effort == "medium" && modelId.StartsWith("deepseek/", StringComparison.Ordinal) ? "high" : effort;
 
+    // Google's copy of Muse Ember garbles field names ("idcause" for "id"), so clicks lose their place. Meta's own does not.
+    private static JsonObject? ProviderChoice(string modelId) =>
+        modelId.StartsWith("meta/muse-ember", StringComparison.Ordinal) ? new JsonObject { ["ignore"] = new JsonArray("google-vertex") } : null;
+
     private static string InLanguage(string text) => text.Replace("LANGUAGE", ForModel);
 
     private static string Describe(ScreenView view)
@@ -142,6 +149,9 @@ public sealed class OpenRouterModel(HttpClient http, string apiKey, string model
                     })
             };
 
+            if (ProviderChoice(modelId) is { } provider) body["provider"] = provider;
+
+            string answeredBy = "", answer = "";
             try
             {
                 using var request = new HttpRequestMessage(HttpMethod.Post, Endpoint);
@@ -172,11 +182,12 @@ public sealed class OpenRouterModel(HttpClient http, string apiKey, string model
                         if (usage.TryGetProperty("cost", out var c) && c.ValueKind == JsonValueKind.Number) cost += c.GetDouble();
                         if (usage.TryGetProperty("completion_tokens", out var t) && t.ValueKind == JsonValueKind.Number) tokens = t.GetInt32();
                     }
+                    answeredBy = root.TryGetProperty("provider", out var p) && p.ValueKind == JsonValueKind.String ? p.GetString()! : "";
                     if (PlanReader.ToolArguments(root) is { } arguments)
                     {
+                        answer = arguments;
                         using var parsed = JsonDocument.Parse(arguments);
-                        var provider = root.TryGetProperty("provider", out var p) && p.ValueKind == JsonValueKind.String ? p.GetString()! : "";
-                        return new Reply<TAnswer>(read(parsed.RootElement), cost, clock.Elapsed.TotalSeconds, tokens, provider, string.Join(" | ", problems));
+                        return new Reply<TAnswer>(read(parsed.RootElement), cost, clock.Elapsed.TotalSeconds, tokens, answeredBy, string.Join(" | ", problems));
                     }
                     problem = T("Model geçerli bir adım göndermedi.", "The model did not send a valid step.");
                     badAnswer = true;
@@ -190,11 +201,11 @@ public sealed class OpenRouterModel(HttpClient http, string apiKey, string model
                 badAnswer = true;
             }
 
-            problems.Add($"{clock.Elapsed.TotalSeconds:0.0} s: {problem}");
+            problems.Add($"{clock.Elapsed.TotalSeconds:0.0} s: {answeredBy} {problem} {(badAnswer ? answer[..Math.Min(answer.Length, MaxLoggedAnswer)] : "")}".TrimEnd());
             // Only a busy or unreachable service needs a pause; a bad answer can be asked again at once.
             if (attempt < 3 && !badAnswer)
                 await Task.Delay(TimeSpan.FromSeconds(attempt * 2), ct);
         }
-        throw new ModelException(problem);
+        throw new ModelException(problem, string.Join(" | ", problems));
     }
 }

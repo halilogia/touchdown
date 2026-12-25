@@ -249,6 +249,7 @@ public sealed class TaskRunner(IModel model, IDesktop desktop, IRunLog log, Limi
         }
         catch (ModelException error)
         {
+            if (error.Details.Length > 0) log.Write("failed", new { turn, error.Details });
             return End(Ending.Failed, error.Message);
         }
     }
@@ -269,4 +270,8 @@ public sealed class TaskRunner(IModel model, IDesktop desktop, IRunLog log, Limi
     };
 }
 
-public sealed class ModelException(string message) : Exception(message);
+public sealed class ModelException(string message, string details = "") : Exception(message)
+{
+    /// <summary>What went wrong at each attempt, for the log.</summary>
+    public string Details { get; } = details;
+}

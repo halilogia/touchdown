@@ -34,6 +34,9 @@ public static class PlanReader
                     Text(a, "op"), Number(a, "x"), Number(a, "y"), Number(a, "x2"), Number(a, "y2"),
                     a.TryGetProperty("id", out var id) && id.ValueKind == JsonValueKind.Number ? id.GetInt32() : null,
                     Text(a, "text"), (int)Number(a, "amount"), Flag(a, "risky")));
+        if (list.ValueKind == JsonValueKind.Array && list.EnumerateArray().Any(LacksTarget))
+            throw new FormatException("a step does not say where");
+        ScrollWhereThePointerWasPut(actions);
 
         // Some models leave the status out while they send steps. Ending the task must always be said.
         var status = !e.TryGetProperty("status", out _) && actions.Count > 0 ? "continue" : Text(e, "status");
@@ -54,6 +57,23 @@ public static class PlanReader
         return new Verdict(Flag(e, "complete"), missing.Length > 0 ? missing : T("Eksik kalan kısım belirtilmedi.", "What is missing was not stated."));
     }
 
+    /// <summary>Models often move to a list and then scroll without naming the place again.</summary>
+    private static void ScrollWhereThePointerWasPut(List<AgentAction> actions)
+    {
+        for (int i = 1; i < actions.Count; i++)
+            if (actions[i] is { Op: "scroll", Id: null, X: 0, Y: 0 } && actions[i - 1].Op is ("move" or "click" or "scroll"))
+                actions[i] = actions[i] with { Id = actions[i - 1].Id, X = actions[i - 1].X, Y = actions[i - 1].Y };
+    }
+
+    /// <summary>A click without a place must never become a click in the corner of the screen.</summary>
+    private static bool LacksTarget(JsonElement a) => Text(a, "op") switch
+    {
+        "click" or "double_click" or "right_click" or "move" or "drag" => !IsNumber(a, "id") && !(IsNumber(a, "x") && IsNumber(a, "y")),
+        "scroll" => !IsNumber(a, "amount"),
+        _ => false
+    };
+
+    private static bool IsNumber(JsonElement e, string name) => e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Number;
     private static string Text(JsonElement e, string name) =>
         e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString()! : "";
     private static double Number(JsonElement e, string name) =>
