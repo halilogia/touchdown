@@ -3,22 +3,26 @@ using System.Runtime.InteropServices;
 namespace Touchdown;
 
 /// <summary>
-/// Notices what the user does with the mouse and keyboard: Esc, Esc twice, and any other use. Input sent by the agent
+/// Notices what the user does with the mouse and keyboard: Esc, Esc twice, Tab as an answer, and any other use. Input sent by the agent
 /// itself does not count.
 /// </summary>
 internal sealed class UserInput
 {
     private const uint InjectedKey = 0x10, InjectedMouse = 0x1;
+    private const uint Tab = 0x09;
+    private static readonly int[] Modifiers = [0x10, 0x11, 0x12, 0x5B, 0x5C]; // Shift, Ctrl, Alt, both Windows keys
     private const int Nudge = 30; // a bumped desk moves the mouse a few pixels
     private readonly Native.HookProc _keyProc, _mouseProc;
     private readonly Action _escape, _stop, _touched;
-    private bool _escapeDown;
+    private readonly Func<bool> _approve;
+    private bool _escapeDown, _tabDown, _tabTaken;
     private long _lastEscape, _lastMove, _lastTouch;
     private Native.Point _from;
 
-    public UserInput(Action escape, Action stop, Action touched)
+    /// <param name="approve">Called for a plain Tab. When it returns true, the key was an answer and reaches no other program.</param>
+    public UserInput(Action escape, Action stop, Action touched, Func<bool> approve)
     {
-        (_escape, _stop, _touched) = (escape, stop, touched);
+        (_escape, _stop, _touched, _approve) = (escape, stop, touched, approve);
         (_keyProc, _mouseProc) = (OnKey, OnMouse);
         using var ready = new ManualResetEventSlim();
         bool hooked = false;
@@ -51,9 +55,18 @@ internal sealed class UserInput
                 }
                 _escapeDown = down;
             }
+            else if (key.vkCode == Tab && TakeTab(down)) return 1;
             else if (down && IsWork(key.vkCode, Native.IsKeyDown(0x11))) Touch();
         }
         return Native.CallNextHookEx(IntPtr.Zero, code, wParam, lParam);
+    }
+
+    /// <summary>True when this Tab belongs to an approval. Holding the key down answers only once.</summary>
+    private bool TakeTab(bool down)
+    {
+        if (down && !_tabDown) _tabTaken = !Modifiers.Any(Native.IsKeyDown) && _approve();
+        _tabDown = down;
+        return _tabTaken;
     }
 
     /// <summary>Not work: modifier keys alone, sound and media keys, and the program's own shortcut.</summary>

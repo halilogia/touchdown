@@ -50,6 +50,7 @@ dotnet run --project src/Touchdown -c Release
 |---|---|
 | **Ctrl+Alt+Space** | Open the bar and start listening. Press again to start at once. |
 | **Enter** | Start the typed task |
+| **Tab** | Allow the step it asks about (from one second after the question appears) |
 | **Esc** | Cancel listening, remove drawings |
 | **Esc twice** | Stop a running task |
 
@@ -99,7 +100,7 @@ dotnet test
 
 ## Limits
 
-Main screen only. Approvals need a click, and it does not speak. Windows that run as administrator cannot be controlled.
+Main screen only. Approvals need a click or Tab, and it does not speak. Windows that run as administrator cannot be controlled.
 
 ## License
 

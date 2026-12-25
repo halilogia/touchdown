@@ -42,6 +42,7 @@ dotnet run --project src/Touchdown -c Release
 |---|---|
 | **Ctrl+Alt+Boşluk** | Çubuğu açar ve dinler. Yeniden basınca hemen başlar. |
 | **Enter** | Yazılan işi başlatır |
+| **Tab** | Sorduğu adıma izin verir (soru çıktıktan bir saniye sonra) |
 | **Esc** | Dinlemekten vazgeçer, çizimleri siler |
 | **İki kez Esc** | Çalışan işi durdurur |
 
@@ -70,7 +71,7 @@ Türkçe: **Powered by mihu** ([turkish-stt-66m-v2](https://huggingface.co/mihua
 
 ## Sınırlar
 
-Yalnız ana ekran. Onay için tıklamak gerekir, sesli cevap vermez. Yönetici olarak açılmış pencereler kullanılamaz.
+Yalnız ana ekran. Onay için tıklamak veya Tab'a basmak gerekir, sesli cevap vermez. Yönetici olarak açılmış pencereler kullanılamaz.
 
 ## Lisans
 

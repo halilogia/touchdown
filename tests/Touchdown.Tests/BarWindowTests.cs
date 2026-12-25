@@ -66,7 +66,7 @@ public class BarWindowTests
         Assert.That(WindowFromPoint(middle), Is.EqualTo(_handle));
     }
 
-    [TestCase("İzin ver", true)]
+    [TestCase("İzin ver  ·  Tab", true)]
     [TestCase("Yapma", false)]
     public void Question_ReturnsTheUsersChoice(string button, bool expected)
     {
@@ -82,6 +82,22 @@ public class BarWindowTests
         Assert.That(answer.IsCompletedSuccessfully);
         Assert.That(answer.Result, Is.EqualTo(expected));
         Assert.That(panel.Visibility, Is.EqualTo(Visibility.Collapsed));
+    }
+
+    [Test]
+    public void Tab_AllowsAnOpenQuestion_ButNotOneThatJustAppeared()
+    {
+        _bar.ShowWorking(true);
+        Assert.That(_bar.ApproveByKey(), Is.False, "nothing is asked");
+        var answer = Task.Run(() => _bar.AskAsync("Şuna tıklansın mı?\nSatın al", default));
+        Pump(300);
+        Assert.That(_bar.ApproveByKey(), Is.False, "the user may have been typing");
+        Assert.That(answer.IsCompleted, Is.False);
+        Pump(BarWindow.TimeToRead);
+        Assert.That(_bar.ApproveByKey(), Is.True);
+        Pump(300);
+        Assert.That(answer.IsCompletedSuccessfully && answer.Result);
+        Assert.That(_bar.ApproveByKey(), Is.False, "it is answered");
     }
 
     private static void Save(FrameworkElement source, string path)

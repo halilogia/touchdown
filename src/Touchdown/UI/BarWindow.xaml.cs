@@ -72,7 +72,7 @@ public partial class BarWindow : Window, IUserSurface
         StopButton.ToolTip = T("Esc'ye iki kez basmak da durdurur", "Pressing Esc twice also stops");
         Hint.Text = IdleHint;
         RefuseButton.Content = T("Yapma", "Don't");
-        AllowButton.Content = T("İzin ver", "Allow");
+        AllowButton.Content = T("İzin ver  ·  Tab", "Allow  ·  Tab");
         ShowButtons();
     }
 
@@ -108,7 +108,7 @@ public partial class BarWindow : Window, IUserSurface
         HwndSource.FromHwnd(_handle)!.AddHook(OnMessage);
         if (!SetShortcut(_settings.Shortcut))
             ShowStatus(T("Kısayolu başka bir program kullanıyor. Ayarlardan diğerini seçebilirsin.", "Another program uses the shortcut. You can choose the other one in settings."), "");
-        _ = new UserInput(ClearDrawings, () => Dispatcher.BeginInvoke(() => _running?.Cancel()), () => Dispatcher.BeginInvoke(OnUserTouch));
+        _ = new UserInput(ClearDrawings, () => Dispatcher.BeginInvoke(() => _running?.Cancel()), () => Dispatcher.BeginInvoke(OnUserTouch), ApproveByKey);
         _ring.Show();
         _tick.Start();
     }
@@ -480,6 +480,7 @@ public partial class BarWindow : Window, IUserSurface
         var answer = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         await Dispatcher.InvokeAsync(() =>
         {
+            _askedAt = Environment.TickCount64;
             _question = answer;
             WindowState = WindowState.Normal;
             // The first line is the question, the rest explains it.
@@ -493,6 +494,14 @@ public partial class BarWindow : Window, IUserSurface
         try { return await answer.Task.WaitAsync(ct); }
         finally { await Dispatcher.InvokeAsync(() => { _question = null; ExpectHand(); Motion.Reveal(QuestionPanel, false); }); }
     }
+
+    /// <summary>A Tab pressed while typing elsewhere must not approve a question that has only just appeared.</summary>
+    internal const int TimeToRead = 1000;
+    private long _askedAt;
+
+    /// <summary>Tab allows the open question. Called from the keyboard thread; the agent's own keys never get here.</summary>
+    internal bool ApproveByKey() =>
+        _question is { } question && Environment.TickCount64 - Interlocked.Read(ref _askedAt) >= TimeToRead && question.TrySetResult(true);
 
     public IDisposable StepAside()
     {

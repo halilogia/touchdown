@@ -436,7 +436,7 @@ public class TaskRunnerTests
     public async Task TheAgentsOwnMouse_IsNotTheUser()
     {
         int touches = 0;
-        GC.KeepAlive(new UserInput(() => { }, () => { }, () => Interlocked.Increment(ref touches)));
+        GC.KeepAlive(new UserInput(() => { }, () => { }, () => Interlocked.Increment(ref touches), () => false));
         Native.GetCursorPos(out var start);
         for (int i = 1; i <= 10; i++) { InputSender.Move(start.X + i * 12, start.Y); await Task.Delay(20); }
         await InputSender.ScrollAsync(start.X, start.Y, 0, default);
