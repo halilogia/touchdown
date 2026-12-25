@@ -59,6 +59,8 @@ public sealed class TaskRunner(IModel model, IDesktop desktop, IRunLog log, Limi
     private const int MaxRejectedClaims = 4;
     private const int MaxIdleTurns = 8;
     private const int MaxWatchingTurns = 2;
+    /// <summary>A place to click that changes this often belongs to a screen that moves by itself, such as a game with a clock.</summary>
+    private const int MaxMovedTargets = 2;
     private const int ShortTask = 3; // turns; there is little in it that could be missing
 
     public async Task<RunResult> RunAsync(string goal, CancellationToken ct)
@@ -67,7 +69,7 @@ public sealed class TaskRunner(IModel model, IDesktop desktop, IRunLog log, Limi
         var history = new TaskHistory();
         var effort = new EffortPolicy(QuickSteps);
         double cost = 0;
-        int turn = 0, rejected = 0, idle = 0, watching = 0;
+        int turn = 0, rejected = 0, idle = 0, watching = 0, movedTargets = 0;
         bool gaveUpBefore = false, askedAgain = false;
         Region? watched = null;
 
@@ -126,11 +128,18 @@ public sealed class TaskRunner(IModel model, IDesktop desktop, IRunLog log, Limi
                 log.Write("turn", new { turn, effort = used, reply.Seconds, reply.OutputTokens, reply.Cost, reply.Provider, reply.Problems, view.Window, elements = view.Elements.Count, plan });
 
                 // The other side may have acted while the model was thinking; a step for the old position would be wrong.
-                if (!askedAgain && plan.Actions.Any(UsesInput) && ((watched is not null && desktop.ChangedSinceLook(watched, view)) || desktop.TargetsChanged(plan.Actions, view)))
+                if (!askedAgain && plan.Actions.Any(UsesInput))
                 {
-                    askedAgain = true;
-                    log.Write("outdated", new { turn });
-                    continue;
+                    bool otherSideActed = watched is not null && desktop.ChangedSinceLook(watched, view);
+                    // On a screen that never rests, asking again would only lose the step and the time.
+                    bool targetMoved = !otherSideActed && movedTargets < MaxMovedTargets && desktop.TargetsChanged(plan.Actions, view);
+                    if (targetMoved) movedTargets++;
+                    if (otherSideActed || targetMoved)
+                    {
+                        askedAgain = true;
+                        log.Write("outdated", new { turn, otherSideActed, targetMoved });
+                        continue;
+                    }
                 }
                 askedAgain = false;
                 // Only for the other side: a page that loads or has moving parts changes all the time.

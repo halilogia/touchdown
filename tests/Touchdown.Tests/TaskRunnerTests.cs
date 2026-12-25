@@ -278,6 +278,21 @@ public class TaskRunnerTests
     }
 
     [Test]
+    public async Task AScreenThatNeverRests_StopsCancellingSteps_ButTheOtherSideStillDoes()
+    {
+        // The auto battler: every fifth answer was dropped because units moved where the click was meant to go.
+        var click = Turn("continue", Click);
+        var desktop = new FakeDesktop { Targets = new([true, true, true, true]) };
+        await new TaskRunner(new FakeModel([click, click, click, click, click, click, Turn("finished")], true), desktop, new NoLog(), new Limits(), _ => { }).RunAsync("oyna", default);
+        Assert.That(desktop.Actions, Is.EqualTo(4), "only the first two moved targets are asked again");
+
+        var move = click with { WaitForChange = true, WaitForReply = true, WaitRegion = new Region(0, 0, 90, 90) };
+        var board = new FakeDesktop { Changed = true, Targets = new([true, true, true, true]) };
+        await new TaskRunner(new FakeModel([click, click, click, click, move, move, move, Turn("finished")], true), board, new NoLog(), new Limits(), _ => { }).RunAsync("maç", default);
+        Assert.That(board.Actions, Is.EqualTo(4), "a step for an old position is still dropped");
+    }
+
+    [Test]
     public void PlayedLetters_AreRealKeys()
     {
         Assert.That(InputSender.KeysFor('a', 0x0041), Is.EqualTo(new ushort[] { 0x41 }));
