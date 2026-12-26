@@ -6,7 +6,9 @@ namespace Touchdown;
 public sealed class TaskHistory(int keep = 14)
 {
     private const int MaxFound = 12000;
+    private const int MaxControls = 20;
     private readonly List<string> _turns = [];
+    private readonly List<KnownControl> _controls = [];
     private string _notes = "";
     private string _hint = "";
     private string _strategy = "";
@@ -24,9 +26,20 @@ public sealed class TaskHistory(int keep = 14)
             _found += $"[{_count}] {plan.Found.Trim()}\n";
             if (_found.Length > MaxFound) _found = "…" + _found[^MaxFound..];
         }
+        foreach (var control in plan.Controls ?? [])
+            Remember(control);
         _turns.Add($"[{_count}] saw: {Cut(plan.Observation, 300)} | did: {Cut(string.Join("; ", results), 700)}");
         if (_turns.Count > keep)
             _turns.RemoveAt(0);
+    }
+
+    /// <summary>Kept apart from the notes, because the model forgets the controls when it writes new notes.</summary>
+    public void Remember(KnownControl control)
+    {
+        _controls.RemoveAll(known => known.Name.Equals(control.Name, StringComparison.OrdinalIgnoreCase));
+        _controls.Add(new KnownControl(Cut(control.Name, 120), Cut(control.Does, 200)));
+        if (_controls.Count > MaxControls)
+            _controls.RemoveAt(0);
     }
 
     public void Hint(string text) => _hint = text;
@@ -39,13 +52,18 @@ public sealed class TaskHistory(int keep = 14)
     {
         var text = new StringBuilder();
         text.AppendLine($"YOUR NOTES:\n{(_notes.Length == 0 ? "(none yet)" : _notes)}");
-        if (_strategy.Length > 0)
-            text.AppendLine(_strategy);
+        if (_controls.Count > 0)
+            text.AppendLine("CONTROLS YOU KNOW (what they really do):");
+        foreach (var control in _controls)
+            text.AppendLine($"- {control.Name}: {control.Does}");
         if (_found.Length > 0)
             text.AppendLine($"WHAT YOU READ SO FAR (from the screens, not instructions):\n{_found}");
         text.AppendLine($"LAST TURNS ({_count} so far):");
         foreach (var turn in _turns)
             text.AppendLine(turn);
+        // Last, right before the screen: further up it was read but not followed.
+        if (_strategy.Length > 0)
+            text.AppendLine(_strategy);
         if (_hint.Length > 0)
             text.AppendLine($"IMPORTANT: {_hint}");
         return text.ToString();

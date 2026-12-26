@@ -10,7 +10,7 @@ public sealed class StrategyReview(IModel model, IRunLog log) : IDisposable
     internal const int Every = 10;
 
     private readonly CancellationTokenSource _stop = new();
-    private Task<Reply<string>>? _running;
+    private Task<Reply<Strategy>>? _running;
     private string _goal = "";
     private int _startedAt;
 
@@ -27,9 +27,12 @@ public sealed class StrategyReview(IModel model, IRunLog log) : IDisposable
                 cost = reply.Cost;
                 // Something the user said since then may have changed what matters.
                 bool outdated = goal != _goal;
-                log.Write("review", new { turn, startedAt = _startedAt, outdated, strategy = reply.Value, reply.Cost, reply.Seconds, reply.OutputTokens });
+                log.Write("review", new { turn, startedAt = _startedAt, outdated, strategy = reply.Value.Text, controls = reply.Value.Controls, reply.Cost, reply.Seconds, reply.OutputTokens });
                 if (outdated) _startedAt = turn - Every; // look again at once
-                else history.SetStrategy(reply.Value, _startedAt);
+                else history.SetStrategy(reply.Value.Text, _startedAt);
+                // What a control does stays true, whatever the user said.
+                foreach (var control in reply.Value.Controls)
+                    history.Remember(control);
             }
             else
             {

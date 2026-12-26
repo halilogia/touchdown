@@ -262,7 +262,10 @@ public sealed class TaskRunner(IModel model, IDesktop desktop, IRunLog log, Limi
     /// <summary>True for steps that use the mouse, the keyboard or open something, not for drawings and pauses.</summary>
     private static bool UsesInput(AgentAction a) => !Drawing.IsKind(a.Op) && a.Op is not ("clear" or "pause");
 
-    private static string Describe(AgentAction a) => a.Op switch
+    /// <summary>The step with its purpose, so that the next screen shows whether the control did what was meant.</summary>
+    private static string Describe(AgentAction a) => a.Why.Length > 0 ? $"{DescribeStep(a)} (to {a.Why})" : DescribeStep(a);
+
+    private static string DescribeStep(AgentAction a) => a.Op switch
     {
         "bubble" or "arrow" or "box" => $"showed the user a {a.Op} \"{a.Text}\"",
         "clear" => "removed the drawings",

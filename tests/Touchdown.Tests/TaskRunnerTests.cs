@@ -26,8 +26,8 @@ public class TaskRunnerTests
         public Task<Reply<Verdict>> VerifyAsync(string goal, string history, string claim, ScreenView view, string effort, CancellationToken ct) =>
             Task.FromResult(new Reply<Verdict>(new Verdict(_verdicts.Dequeue(), "maç sürüyor"), 0.01, 1, 10));
 
-        public Func<Task<Reply<string>>> Review = () => Task.FromResult(new Reply<string>("altın biriktir", 0.02, 1, 10));
-        public Task<Reply<string>> ReviewAsync(string goal, string history, ScreenView view, CancellationToken ct) => Review();
+        public Func<Task<Reply<Strategy>>> Review = () => Task.FromResult(new Reply<Strategy>(new Strategy("altın biriktir", [new("bag", "opens the shop")]), 0.02, 1, 10));
+        public Task<Reply<Strategy>> ReviewAsync(string goal, string history, ScreenView view, CancellationToken ct) => Review();
     }
 
     private sealed class FakeDesktop : IDesktop
@@ -65,6 +65,27 @@ public class TaskRunnerTests
         Assert.That(result.Cost, Is.EqualTo(0.06).Within(1e-9));
     }
 
+    [Test]
+    public async Task ControlsAndPurposes_StayKnownWhenTheNotesChange()
+    {
+        var wrong = Turn("continue", Click with { Why = "close the shop" });
+        var learned = Turn("continue", Click) with { Controls = [new("round icon", "closes the shop")] };
+        var corrected = Turn("continue", Click) with { Notes = "yeni not", Controls = [new("Round icon", "opens the planner")] };
+        var model = new FakeModel([wrong, learned, corrected, Turn("finished")], true);
+        await Run(model);
+        Assert.That(model.Histories[1], Does.Contain("click 10,10 (to close the shop) -> ok"));
+        Assert.That(model.Histories[3], Does.Contain("Round icon: opens the planner").And.Not.Contain("closes the shop"));
+    }
+
+    [Test]
+    public void ControlsAndPurposes_AreRead()
+    {
+        using var json = JsonDocument.Parse("""{"actions":[{"op":"click","x":1,"y":2,"why":"open the shop"}],"status":"continue","controls":[{"control":"bag","does":"opens the shop"},{"control":"x"},"y"]}""");
+        var plan = PlanReader.ReadPlan(json.RootElement);
+        Assert.That(plan.Actions[0].Why, Is.EqualTo("open the shop"));
+        Assert.That(plan.Controls, Is.EqualTo(new[] { new KnownControl("bag", "opens the shop") }));
+    }
+
     private static FakeModel LongTask() => new([.. Enumerable.Repeat(Turn("continue", Click), 11), Turn("finished")], true);
 
     [Test]
@@ -73,14 +94,14 @@ public class TaskRunnerTests
         var model = LongTask();
         var result = await Run(model);
         Assert.That(model.Histories[9], Does.Not.Contain("altın biriktir"));
-        Assert.That(model.Histories[10], Does.Contain("altın biriktir"));
+        Assert.That(model.Histories[10], Does.Contain("altın biriktir").And.Contain("bag: opens the shop"));
         Assert.That(result.Cost, Is.EqualTo(0.15).Within(1e-9));
     }
 
     [Test, CancelAfter(5000)]
     public async Task ASlowOrFailedReview_NeitherDelaysNorEndsTheTask()
     {
-        foreach (var review in new[] { new TaskCompletionSource<Reply<string>>().Task, Task.FromException<Reply<string>>(new ModelException("yok")) })
+        foreach (var review in new[] { new TaskCompletionSource<Reply<Strategy>>().Task, Task.FromException<Reply<Strategy>>(new ModelException("yok")) })
         {
             var model = LongTask();
             model.Review = () => review;
@@ -390,7 +411,7 @@ public class TaskRunnerTests
         }
         public Task<Reply<Verdict>> VerifyAsync(string goal, string history, string claim, ScreenView view, string effort, CancellationToken ct) =>
             Task.FromResult(new Reply<Verdict>(new Verdict(goal.Contains("e4"), "e4 yok"), 0.01, 1, 10));
-        public Task<Reply<string>> ReviewAsync(string goal, string history, ScreenView view, CancellationToken ct) => throw new NotSupportedException();
+        public Task<Reply<Strategy>> ReviewAsync(string goal, string history, ScreenView view, CancellationToken ct) => throw new NotSupportedException();
     }
 
     [Test, CancelAfter(5000)]

@@ -3,7 +3,10 @@ namespace Touchdown;
 /// <summary>One step the model asks for. Coordinates are pixels of the screenshot it was given.</summary>
 public sealed record AgentAction(
     string Op, double X = 0, double Y = 0, double X2 = 0, double Y2 = 0,
-    int? Id = null, string? Text = null, int Amount = 0, bool Risky = false);
+    int? Id = null, string? Text = null, int Amount = 0, bool Risky = false, string Why = "");
+
+/// <summary>A control of the program or game on the screen, and what it turned out to do.</summary>
+public sealed record KnownControl(string Name, string Does);
 
 /// <summary>Something shown over the screen for the user: bubble, arrow or box.</summary>
 public sealed record Drawing(string Kind, double X, double Y, double X2, double Y2, string Text)
@@ -16,7 +19,10 @@ public sealed record Region(double X, double Y, double Width, double Height);
 public sealed record Plan(
     string Observation, string Notes, IReadOnlyList<AgentAction> Actions,
     bool WaitForChange, int MaxWaitSeconds, Region? WaitRegion,
-    string Status, string Message, bool NextIsHard, bool WaitForReply = false, string Found = "");
+    string Status, string Message, bool NextIsHard, bool WaitForReply = false, string Found = "", IReadOnlyList<KnownControl>? Controls = null);
+
+/// <summary>What a review of the work found: how to go on, and controls that did something else than was meant.</summary>
+public sealed record Strategy(string Text, IReadOnlyList<KnownControl> Controls);
 
 public sealed record Verdict(bool Complete, string Missing);
 
@@ -38,7 +44,7 @@ public interface IModel
     Task<Reply<Plan>> DecideAsync(string goal, string history, ScreenView view, string effort, CancellationToken ct);
     Task<Reply<Verdict>> VerifyAsync(string goal, string history, string claim, ScreenView view, string effort, CancellationToken ct);
     /// <summary>Looks at the work so far from a distance and returns the strategy to go on with.</summary>
-    Task<Reply<string>> ReviewAsync(string goal, string history, ScreenView view, CancellationToken ct);
+    Task<Reply<Strategy>> ReviewAsync(string goal, string history, ScreenView view, CancellationToken ct);
 }
 
 public interface IDesktop

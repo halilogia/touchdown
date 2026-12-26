@@ -33,7 +33,7 @@ public static class PlanReader
                 actions.Add(new AgentAction(
                     Text(a, "op"), Number(a, "x"), Number(a, "y"), Number(a, "x2"), Number(a, "y2"),
                     a.TryGetProperty("id", out var id) && id.ValueKind == JsonValueKind.Number ? id.GetInt32() : null,
-                    Text(a, "text"), (int)Number(a, "amount"), Flag(a, "risky")));
+                    Text(a, "text"), (int)Number(a, "amount"), Flag(a, "risky"), Text(a, "why")));
         if (list.ValueKind == JsonValueKind.Array && list.EnumerateArray().Any(LacksTarget))
             throw new FormatException("a step does not say where");
         ScrollWhereThePointerWasPut(actions);
@@ -47,7 +47,17 @@ public static class PlanReader
             : null;
         int wait = (int)Number(e, "max_wait_seconds");
         return new Plan(Text(e, "observation"), Text(e, "notes"), actions, Text(e, "wait") is "page" or "other_side",
-            wait > 0 ? wait : 15, region is { Width: > 0, Height: > 0 } ? region : null, status, Text(e, "message"), Flag(e, "next_is_hard"), Text(e, "wait") == "other_side", Text(e, "found"));
+            wait > 0 ? wait : 15, region is { Width: > 0, Height: > 0 } ? region : null, status, Text(e, "message"), Flag(e, "next_is_hard"), Text(e, "wait") == "other_side", Text(e, "found"), ReadControls(e));
+    }
+
+    private static List<KnownControl> ReadControls(JsonElement e)
+    {
+        var controls = new List<KnownControl>();
+        if (e.TryGetProperty("controls", out var list) && list.ValueKind == JsonValueKind.Array)
+            foreach (var c in list.EnumerateArray())
+                if (c.ValueKind == JsonValueKind.Object && Text(c, "control") is { Length: > 0 } name && Text(c, "does") is { Length: > 0 } does)
+                    controls.Add(new KnownControl(name, does));
+        return controls;
     }
 
     public static Verdict ReadVerdict(JsonElement e)
@@ -57,8 +67,8 @@ public static class PlanReader
         return new Verdict(Flag(e, "complete"), missing.Length > 0 ? missing : T("Eksik kalan kısım belirtilmedi.", "What is missing was not stated."));
     }
 
-    public static string ReadStrategy(JsonElement e) =>
-        Text(e, "strategy") is { Length: > 0 } strategy ? strategy : throw new FormatException("strategy");
+    public static Strategy ReadStrategy(JsonElement e) =>
+        Text(e, "strategy") is { Length: > 0 } strategy ? new Strategy(strategy, ReadControls(e)) : throw new FormatException("strategy");
 
     /// <summary>Models often move to a list and then scroll without naming the place again.</summary>
     private static void ScrollWhereThePointerWasPut(List<AgentAction> actions)
