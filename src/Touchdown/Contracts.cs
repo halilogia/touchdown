@@ -37,6 +37,8 @@ public interface IModel
 {
     Task<Reply<Plan>> DecideAsync(string goal, string history, ScreenView view, string effort, CancellationToken ct);
     Task<Reply<Verdict>> VerifyAsync(string goal, string history, string claim, ScreenView view, string effort, CancellationToken ct);
+    /// <summary>Looks at the work so far from a distance and returns the strategy to go on with.</summary>
+    Task<Reply<string>> ReviewAsync(string goal, string history, ScreenView view, CancellationToken ct);
 }
 
 public interface IDesktop

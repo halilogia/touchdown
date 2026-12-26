@@ -57,6 +57,9 @@ public static class PlanReader
         return new Verdict(Flag(e, "complete"), missing.Length > 0 ? missing : T("Eksik kalan kısım belirtilmedi.", "What is missing was not stated."));
     }
 
+    public static string ReadStrategy(JsonElement e) =>
+        Text(e, "strategy") is { Length: > 0 } strategy ? strategy : throw new FormatException("strategy");
+
     /// <summary>Models often move to a list and then scroll without naming the place again.</summary>
     private static void ScrollWhereThePointerWasPut(List<AgentAction> actions)
     {

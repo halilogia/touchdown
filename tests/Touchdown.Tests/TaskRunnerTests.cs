@@ -25,6 +25,9 @@ public class TaskRunnerTests
 
         public Task<Reply<Verdict>> VerifyAsync(string goal, string history, string claim, ScreenView view, string effort, CancellationToken ct) =>
             Task.FromResult(new Reply<Verdict>(new Verdict(_verdicts.Dequeue(), "maç sürüyor"), 0.01, 1, 10));
+
+        public Func<Task<Reply<string>>> Review = () => Task.FromResult(new Reply<string>("altın biriktir", 0.02, 1, 10));
+        public Task<Reply<string>> ReviewAsync(string goal, string history, ScreenView view, CancellationToken ct) => Review();
     }
 
     private sealed class FakeDesktop : IDesktop
@@ -60,6 +63,29 @@ public class TaskRunnerTests
         Assert.That(result.Turns, Is.EqualTo(4));
         Assert.That(model.Histories[2], Does.Contain("maç sürüyor"));
         Assert.That(result.Cost, Is.EqualTo(0.06).Within(1e-9));
+    }
+
+    private static FakeModel LongTask() => new([.. Enumerable.Repeat(Turn("continue", Click), 11), Turn("finished")], true);
+
+    [Test]
+    public async Task ALongTask_GetsAStrategyAfterTenSteps()
+    {
+        var model = LongTask();
+        var result = await Run(model);
+        Assert.That(model.Histories[9], Does.Not.Contain("altın biriktir"));
+        Assert.That(model.Histories[10], Does.Contain("altın biriktir"));
+        Assert.That(result.Cost, Is.EqualTo(0.15).Within(1e-9));
+    }
+
+    [Test, CancelAfter(5000)]
+    public async Task ASlowOrFailedReview_NeitherDelaysNorEndsTheTask()
+    {
+        foreach (var review in new[] { new TaskCompletionSource<Reply<string>>().Task, Task.FromException<Reply<string>>(new ModelException("yok")) })
+        {
+            var model = LongTask();
+            model.Review = () => review;
+            Assert.That((await Run(model)).Ending, Is.EqualTo(Ending.Finished));
+        }
     }
 
     [Test]
@@ -364,6 +390,7 @@ public class TaskRunnerTests
         }
         public Task<Reply<Verdict>> VerifyAsync(string goal, string history, string claim, ScreenView view, string effort, CancellationToken ct) =>
             Task.FromResult(new Reply<Verdict>(new Verdict(goal.Contains("e4"), "e4 yok"), 0.01, 1, 10));
+        public Task<Reply<string>> ReviewAsync(string goal, string history, ScreenView view, CancellationToken ct) => throw new NotSupportedException();
     }
 
     [Test, CancelAfter(5000)]

@@ -68,6 +68,7 @@ public sealed class TaskRunner(IModel model, IDesktop desktop, IRunLog log, Limi
         var clock = System.Diagnostics.Stopwatch.StartNew();
         var history = new TaskHistory();
         var effort = new EffortPolicy(QuickSteps);
+        using var review = new StrategyReview(model, log);
         double cost = 0;
         int turn = 0, rejected = 0, idle = 0, watching = 0, movedTargets = 0;
         bool gaveUpBefore = false, askedAgain = false;
@@ -118,6 +119,7 @@ public sealed class TaskRunner(IModel model, IDesktop desktop, IRunLog log, Limi
                 int touches = Volatile.Read(ref _touches);
                 var view = await desktop.LookAsync(ct);
                 log.Picture(turn, view.Jpeg);
+                cost += review.Update(turn, goal, history, view);
                 var used = effort.Next;
                 Reply<Plan> reply;
                 try { reply = await model.DecideAsync(goal, history.ToString(), view, used, interrupt.Token); }

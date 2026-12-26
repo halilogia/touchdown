@@ -16,6 +16,7 @@ Bilgisayar kullanan ajanlar uzun işi yarıda bırakıp "bitti" diyebiliyor. Tou
 - **"Bitti" demek yetmez.** Ayrı bir kontrol yeni ekrana bakar. Kanıt yoksa iş sürer.
 - **Gerektiğinde düşünür.** İşe yarayan bir adımdan sonraki kolay adıma Haiku düşünmeden karar verir. Oyun hamlelerinde ve beklenmedik bir şeyden sonra yine düşünür. Ayarlar → Model bölümünden kapatılabilir.
 - **Oyunlar için daha güçlü model.** Varsayılan Haiku 5.5'tir. GPT-6.1 Terra, Ayarlar → Model bölümünde tek tıkla seçilir: skydive-game-bench'ten beş strateji oyunu birer kez oynandığında Terra 4'ünü (0,34 $), Haiku 1'ini (0,18 $) geçti.
+- **Planını güncel tutar.** Uzun işte ikinci bir istek her 10 adımda bir işe uzaktan bakar ve stratejiyi yeniler, adımlar bu sırada sürer. Bunun küçük bir ek maliyeti vardır.
 - **Okuduğunu unutmaz.** Uzun sayfa veya sohbette kaydırmadan önce her ekranda yazanı not eder, cevabı hepsinden çıkarır.
 - **Beklemek ücretsiz.** Sayfa açılırken veya rakip düşünürken ekranı program izler, model çağrılmaz.
 - **Eski ekrana göre adım atılmaz.** Model düşünürken karşı taraf bir şey yaptıysa eskiyen adım atılır, yeniden karar verilir.
