@@ -68,7 +68,6 @@ public partial class BarWindow : Window, IUserSurface
         Label(SpeechButton, Speech == SpeechModel.Turkish ? T("Türkçe dinliyorum; İngilizce için tıkla", "I listen in Turkish; click for English") : T("İngilizce dinliyorum; Türkçe için tıkla", "I listen in English; click for Turkish"));
         System.Windows.Automation.AutomationProperties.SetName(Goal, T("Yapılacak iş", "Task"));
         StopButton.Content = T("Durdur", "Stop");
-        ResumeButton.Content = T("Devam", "Continue");
         StopButton.ToolTip = T("Esc'ye iki kez basmak da durdurur", "Pressing Esc twice also stops");
         Hint.Text = IdleHint;
         RefuseButton.Content = T("Yapma", "Don't");
@@ -282,20 +281,10 @@ public partial class BarWindow : Window, IUserSurface
         if (_question is null && !_drawings.IsPointed && Environment.TickCount64 >= _handsOffUntil) _runner?.Touched();
     }
 
-    private void OnResume(object sender, RoutedEventArgs e) => Resume();
-
-    private void Resume()
-    {
-        ExpectHand();
-        if (_lastOther != IntPtr.Zero && Native.IsOwnWindow(Native.GetForegroundWindow())) Native.SetForegroundWindow(_lastOther);
-        _runner?.Resume();
-    }
-
     internal void Heard(string text)
     {
         if (_running is null) return;
         if (SpokenWords.IsStop(text)) { ShowHeard($"“{text}”"); _running.Cancel(); }
-        else if (_progress.Phase == Phase.Paused && SpokenWords.IsResume(text)) Resume();
         else if (_question is not null && SpokenWords.IsRefusal(text)) _question.TrySetResult(false);
         else if (SpokenWords.IsInstruction(text)) { ShowHeard($"“{text}”"); _runner?.Tell(text); }
     }
@@ -353,21 +342,14 @@ public partial class BarWindow : Window, IUserSurface
     internal void ShowProgress(Progress progress)
     {
         if (_running is null) return;
-        bool paused = progress.Phase == Phase.Paused;
-        if (paused && _progress.Phase != Phase.Paused)
-        {
-            WindowState = WindowState.Normal;
-            System.Media.SystemSounds.Exclamation.Play();
-        }
         _progress = progress;
-        ShowPaused(paused);
+        ShowPaused(progress.Phase == Phase.Paused);
         AddStep(progress.Text);
         ShowFacts();
     }
 
     internal void ShowPaused(bool paused)
     {
-        ResumeButton.Visibility = paused ? Visibility.Visible : Visibility.Collapsed;
         if (paused) _clock.Stop(); else _clock.Start();
         SetDot(paused ? "#A9A69E" : "#F2B84B", !paused);
     }
@@ -390,7 +372,7 @@ public partial class BarWindow : Window, IUserSurface
         {
             Phase.Thinking => T("Düşünüyor", "Thinking"),
             Phase.Acting => T("Yapıyor", "Working"),
-            Phase.Paused => T("Durakladı, kontrol sende", "Paused, you are in control"),
+            Phase.Paused => T("Kontrol sende, bırakınca sürer", "You are in control, goes on when you let go"),
             Phase.Waiting => T("Ekranı bekliyor", "Waiting for the screen"),
             _ => T("Kontrol ediyor", "Checking")
         };
@@ -442,7 +424,6 @@ public partial class BarWindow : Window, IUserSurface
         // While working the bar never takes the keyboard, so typed text goes to the program in front.
         Native.SetExtendedStyle(_handle, Native.NoActivate, working);
         Goal.Visibility = StartButton.Visibility = working ? Visibility.Collapsed : Visibility.Visible;
-        ResumeButton.Visibility = Visibility.Collapsed;
         WorkText.Visibility = StopButton.Visibility = working ? Visibility.Visible : Visibility.Collapsed;
         SettingsItem.IsEnabled = !working;
         TitleText.Text = string.Join(' ', goal.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));

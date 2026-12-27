@@ -21,7 +21,7 @@ Bilgisayar kullanan ajanlar uzun işi yarıda bırakıp "bitti" diyebiliyor. Tou
 - **Okuduğunu unutmaz.** Uzun sayfa veya sohbette kaydırmadan önce her ekranda yazanı not eder, cevabı hepsinden çıkarır.
 - **Beklemek ücretsiz.** Sayfa açılırken veya rakip düşünürken ekranı program izler, model çağrılmaz.
 - **Eski ekrana göre adım atılmaz.** Model düşünürken karşı taraf bir şey yaptıysa eskiyen adım atılır, yeniden karar verilir.
-- **Fare önce senin.** Tıklarken veya yazarken fareye ya da klavyeye dokunursan duraklar; Devam'a basınca veya "devam" deyince sürer. Yalnız o düşünürken bir şey yaptıysan ekrana yeniden bakar.
+- **Fare önce senin.** Tıklarken veya yazarken fareye ya da klavyeye dokunursan duraklar; 1,5 saniye dokunmayınca ekrana yeniden bakıp kendisi sürer. Durdur düğmesi veya iki kez Esc işi bitirir. Yalnız o düşünürken bir şey yaptıysan ekrana yeniden bakar.
 - **Kesin sınır.** Her iş senin dolar sınırında, 300 adımda veya 60 dakikada durur. Dolar sınırına her adımın başında bakıldığı için az miktarda aşılabilir.
 
 ## Kullanım

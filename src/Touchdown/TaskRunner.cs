@@ -36,12 +36,11 @@ public sealed class TaskRunner(IModel model, IDesktop desktop, IRunLog log, Limi
     private long _touched;
     private int _touches;
     private volatile CancellationTokenSource? _hands;
-    private volatile TaskCompletionSource? _resume;
 
     /// <summary>Easy steps are decided without thinking.</summary>
     public bool QuickSteps { get; init; }
 
-    /// <summary>The user counts as busy for this long after the last touch.</summary>
+    /// <summary>The user counts as busy for this long after the last touch. Then the task goes on by itself.</summary>
     internal TimeSpan Busy { get; init; } = TimeSpan.FromSeconds(1.5);
 
     /// <summary>The user used the mouse or keyboard. A click or typing that is under way stops at once.</summary>
@@ -52,9 +51,6 @@ public sealed class TaskRunner(IModel model, IDesktop desktop, IRunLog log, Limi
         try { _hands?.Cancel(); }
         catch (ObjectDisposedException) { } // that step just ended
     }
-
-    /// <summary>Gives the mouse and keyboard back after a pause.</summary>
-    public void Resume() => _resume?.TrySetResult();
 
     private const int MaxRejectedClaims = 4;
     private const int MaxIdleTurns = 8;
@@ -81,14 +77,15 @@ public sealed class TaskRunner(IModel model, IDesktop desktop, IRunLog log, Limi
             return result;
         }
 
+        TimeSpan BusyLeft() => Busy - TimeSpan.FromMilliseconds(Environment.TickCount64 - Interlocked.Read(ref _touched));
+
         async Task PauseAsync()
         {
-            var resume = _resume = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             log.Write("paused", new { turn });
             clock.Stop();
             report(new Progress(Phase.Paused, turn, cost));
-            await resume.Task.WaitAsync(ct);
-            _resume = null;
+            // Every new touch makes the wait longer.
+            while (BusyLeft() is var left && left > TimeSpan.Zero) await Task.Delay(left, ct);
             clock.Start();
             log.Write("resumed", new { turn });
         }
@@ -176,7 +173,7 @@ public sealed class TaskRunner(IModel model, IDesktop desktop, IRunLog log, Limi
                 {
                     log.Write("results", new { turn, results });
                     history.Add(plan, results);
-                    if (halfway || Environment.TickCount64 - Interlocked.Read(ref _touched) < Busy.TotalMilliseconds) await PauseAsync();
+                    if (halfway || BusyLeft() > TimeSpan.Zero) await PauseAsync();
                     history.Hint("The user used the PC in between, so the screen may be different. Check what is there now, then go on with the task.");
                     watched = null;
                     effort.ThinkNext();

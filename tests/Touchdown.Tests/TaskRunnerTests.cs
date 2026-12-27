@@ -449,7 +449,6 @@ public class TaskRunnerTests
         runner = new TaskRunner(model, desktop, new NoLog(), new Limits(), p =>
         {
             phases.Add(p.Phase);
-            if (p.Phase == Phase.Paused) _ = Task.Run(async () => { await Task.Delay(50); runner!.Resume(); });
             if (!whileActing && p.Phase == Phase.Acting && !touched) { touched = true; runner!.Touched(); }
         }) { Busy = busy };
         if (whileActing) desktop.OnRun = () => { if (!touched) { touched = true; runner.Touched(); } };
@@ -459,9 +458,9 @@ public class TaskRunnerTests
     }
 
     [Test]
-    public async Task TouchingTheMouseDuringAStep_StopsIt_AndWaitsForContinue()
+    public async Task TouchingTheMouseDuringAStep_StopsIt_AndGoesOnByItself()
     {
-        var (desktop, phases, model) = await RunWithTouch(TimeSpan.Zero, whileActing: true);
+        var (desktop, phases, model) = await RunWithTouch(TimeSpan.FromMilliseconds(200), whileActing: true);
         Assert.That(phases, Does.Contain(Phase.Paused));
         Assert.That(desktop.Actions, Is.EqualTo(2), "the second click of the first turn must not happen");
         Assert.That(model.Histories[1], Does.Contain("stopped halfway"));
@@ -470,9 +469,24 @@ public class TaskRunnerTests
     [Test]
     public async Task TouchingTheMouseRightBeforeAStep_Pauses()
     {
-        var (desktop, phases, _) = await RunWithTouch(TimeSpan.FromSeconds(5), whileActing: false);
+        var (desktop, phases, _) = await RunWithTouch(TimeSpan.FromMilliseconds(500), whileActing: false);
         Assert.That(phases, Does.Contain(Phase.Paused));
         Assert.That(desktop.Actions, Is.EqualTo(1));
+    }
+
+    [Test]
+    public async Task WhileTheUserKeepsTouching_ItStaysPaused()
+    {
+        var desktop = new FakeDesktop();
+        var model = new FakeModel([Turn("continue", Click), Turn("finished")], true);
+        var busy = TimeSpan.FromMilliseconds(400);
+        var runner = new TaskRunner(model, desktop, new NoLog(), new Limits(), _ => { }) { Busy = busy };
+        bool touched = false;
+        desktop.OnRun = () => { if (!touched) { touched = true; runner.Touched(); } };
+        var run = runner.RunAsync("iş", default);
+        for (int i = 0; i < 8; i++) { await Task.Delay(100); runner.Touched(); }
+        Assert.That(model.Histories, Has.Count.EqualTo(1), "it must not look again while the user is busy");
+        Assert.That((await run.WaitAsync(TimeSpan.FromSeconds(5))).Ending, Is.EqualTo(Ending.Finished));
     }
 
     [Test]

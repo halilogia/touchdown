@@ -39,11 +39,6 @@ public class SpeechTests
     [TestCase("durumu göster", false)]
     public void OnlyAPlainStop_StopsAtOnce(string text, bool stops) => Assert.That(SpokenWords.IsStop(text), Is.EqualTo(stops));
 
-    [TestCase("Devam et.", true)]
-    [TestCase("Continue.", true)]
-    [TestCase("Devamını oku", false)]
-    public void OnlyAPlainContinue_Resumes(string text, bool resumes) => Assert.That(SpokenWords.IsResume(text), Is.EqualTo(resumes));
-
     [TestCase("Bu hamle becerinizi tehlikeye atıyor.", "", TestName = "Only the PC spoke, partly misheard")]
     [TestCase("Bu hamle vezirinizi tehlikeye atıyor. Maçı analiz et artık", "Maçı analiz et artık", TestName = "The user spoke right after the PC")]
     [TestCase("Bu hamle becerinizi tehlikeye atıyor. Vezirini korumayı unutma.", "korumayı unutma.", TestName = "A word both said may be lost, the rest stays")]

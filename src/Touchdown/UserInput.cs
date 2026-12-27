@@ -11,6 +11,7 @@ internal sealed class UserInput
     private const uint InjectedKey = 0x10, InjectedMouse = 0x1;
     private const uint Tab = 0x09;
     private static readonly int[] Modifiers = [0x10, 0x11, 0x12, 0x5B, 0x5C]; // Shift, Ctrl, Alt, both Windows keys
+    private const int DoublePress = 1000; // milliseconds between the two Esc presses that stop a task
     private const int Nudge = 30; // a bumped desk moves the mouse a few pixels
     private readonly Native.HookProc _keyProc, _mouseProc;
     private readonly Action _escape, _stop, _touched;
@@ -50,7 +51,7 @@ internal sealed class UserInput
                 if (down && !_escapeDown)
                 {
                     long now = Environment.TickCount64;
-                    if (now - _lastEscape < 700) { _lastEscape = 0; ThreadPool.QueueUserWorkItem(_ => _stop()); }
+                    if (now - _lastEscape < DoublePress) { _lastEscape = 0; ThreadPool.QueueUserWorkItem(_ => _stop()); }
                     else { _lastEscape = now; ThreadPool.QueueUserWorkItem(_ => _escape()); }
                 }
                 _escapeDown = down;
