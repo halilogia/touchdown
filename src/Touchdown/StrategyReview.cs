@@ -4,14 +4,14 @@ namespace Touchdown;
 /// Thinks about the strategy of a long task in the background, while the steps go on. The model that takes the steps
 /// writes a strategy at the start and then rarely looks at it again. The task never waits for a review and never fails because of one.
 /// </summary>
-public sealed class StrategyReview(IModel model, IRunLog log) : IDisposable
+public sealed class StrategyReview(IModel model, IRunLog log, TaskMemory? memory = null) : IDisposable
 {
     /// <summary>Steps between two reviews. The record holds the last 14 turns, so no step stays unseen. Short tasks get none.</summary>
     internal const int Every = 10;
 
     private readonly CancellationTokenSource _stop = new();
     private Task<Reply<Strategy>>? _running;
-    private string _goal = "";
+    private string _goal = "", _window = "";
     private int _startedAt;
 
     /// <summary>Puts a finished review into the history and starts the next one when it is due. Returns what the finished one cost.</summary>
@@ -33,6 +33,7 @@ public sealed class StrategyReview(IModel model, IRunLog log) : IDisposable
                 // What a control does stays true, whatever the user said.
                 foreach (var control in reply.Value.Controls)
                     history.Remember(control);
+                memory?.Learn(_window, reply.Value.Controls);
             }
             else
             {
@@ -44,6 +45,7 @@ public sealed class StrategyReview(IModel model, IRunLog log) : IDisposable
         {
             _startedAt = turn;
             _goal = goal;
+            _window = view.Window;
             _running = model.ReviewAsync(goal, history.ToString(), view, _stop.Token);
         }
         return cost;

@@ -24,11 +24,13 @@ Agents tend to stop halfway through long tasks and call them done. Touchdown is 
 - **A stronger model for games.** Haiku 5.5 is the default. GPT-6.1 Terra is one click away in Settings → Model: in one run each of five strategy games from skydive-game-bench, Terra passed 4 ($0.34) and Haiku 1 ($0.18).
 - **Keeps its plan up to date.** In a long task a second request looks at the work from a distance every 10 steps and renews the strategy, while the steps go on. This costs a little extra.
 - **Remembers what buttons do.** It writes down what each click is meant to do and keeps a list of what the buttons turned out to do, to avoid repeating the same wrong click.
+- **Remembers earlier tasks.** The last five tasks and the buttons it learned in each program are known in the next task. You can turn this off or delete it in Settings → Personal.
+- **Follows your standing wishes.** Write them once in Settings → Personal, such as "Use Gmail for email".
 - **Remembers what it reads.** In a long page or chat it writes down what each screen says before scrolling on, and answers from all of it.
 - **Waiting is free.** While a page loads or an opponent thinks, the program watches the screen itself without asking the model.
 - **No steps for an old screen.** If the other side acted while the model was thinking, the outdated step is dropped and decided again.
 - **Your mouse comes first.** Touch the mouse or keyboard while it clicks or types and it pauses, then looks at the screen again and goes on once you have not touched them for 1.5 seconds. Stop or Esc twice ends the task. If you only did something while it was thinking, it looks at the screen again.
-- **A fixed limit.** Every task stops at your dollar limit, 300 steps or 60 minutes. The dollar limit is checked before each step, so it can be exceeded slightly.
+- **A fixed limit.** At your dollar limit, 300 steps or 60 minutes every task pauses and asks whether to go on for the same amount. The dollar limit is checked before each step, so it can be exceeded slightly.
 
 In one real run it took over a chess game against Stockfish level 1 on Lichess and won it by checkmate: 24 steps, 3 min 53 s, $0.031 with Claude Haiku 5.5. The play itself was weak; that run is where the outdated-step problem was found.
 
@@ -51,16 +53,16 @@ dotnet run --project src/Touchdown -c Release
 | | |
 |---|---|
 | **Ctrl+Alt+Space** | Open the bar and start listening. Press again to start at once. |
-| **Enter** | Start the typed task |
-| **Tab** | Allow the step it asks about (from one second after the question appears) |
+| **Enter** | Start the typed task, or send a direction typed while it works |
+| **Tab** | Allow the step it asks about (from one second after the question appears). Saying "yes" works too. |
 | **Esc** | Cancel listening, remove drawings |
 | **Esc twice** | Stop a running task |
 
-The shortcut can be changed to Ctrl+Shift+Space in settings.
+The shortcut can be changed to Ctrl+Shift+Space in settings, and the mouse can be made slower or faster there.
 
 ## Answers on the screen
 
-Ask about what you see, such as "where do I change the size?", and it answers on the screen itself with bubbles, arrows and frames instead of clicking for you. You can keep working under the drawings. Drag a bubble to move it, or close it with its ×; one you moved stays until you close it. **Esc** removes everything, and you can ask for it too; otherwise the drawings go away by themselves once there was time to read them.
+Ask about what you see, such as "where do I change the size?", and it answers on the screen itself with bubbles, arrows, frames and circles instead of clicking for you. You can keep working under the drawings. Drag a bubble to move it, or close it with its ×; one you moved stays until you close it. **Esc** removes everything, and you can ask for it too; otherwise the drawings go away by themselves once there was time to read them.
 
 <p align="center"><img src="screenshots/v0.8.0/drawing-en.png" width="680" alt="Example on a chess game: asked why the knight was lost, an arrow and a bubble show the square that was guarded"></p>
 
@@ -70,14 +72,15 @@ Speak **Turkish or English**; the TR/EN button on the bar switches. Speech recog
 
 Turkish: **Powered by mihu** ([turkish-stt-66m-v2](https://huggingface.co/mihuai/turkish-stt-66m-v2), mihu Community License). English: [Kroko ASR](https://huggingface.co/Banafo/Kroko-ASR) community model by Banafo (CC BY-SA). The models are not part of this repository.
 
-**While it works, it keeps listening**, also when you typed the task, as long as the speech model of your language is installed. Just talk, there is nothing to press. Say "play d4 this time" and the model stops thinking, reads your words and changes course. Say only "stop" and it stops at once, without asking a model. Listening costs nothing. What the PC itself says, such as a video or a game coach, is written down on your PC too and taken out of what it hears; nothing of it is saved or sent. It can still pick up other people; the microphone button turns it off or on.
+**While it works, it keeps listening**, also when you typed the task, as long as the speech model of your language is installed. Just talk, there is nothing to press. Say "play d4 this time" and the model stops thinking, reads your words and changes course. Say only "stop" and it stops at once, without asking a model. You can also type a direction into the field on the bar; it rests while you write. Listening costs nothing. What the PC itself says, such as a video or a game coach, is written down on your PC too and taken out of what it hears; nothing of it is saved or sent. It can still pick up other people; the microphone button turns it off or on.
 
 ## Privacy and safety
 
 - While a task runs, **pictures of your main screen go to the model through OpenRouter**. Close private windows first.
 - It asks before clicking buttons that send, delete, publish, buy or pay. This is a safety net, not a guarantee: a button without a readable name is caught only if the model marks it as risky.
-- It does not type into terminals or password fields, and it cannot press its own approval button.
-- Your key is encrypted for your Windows account. Logs stay in `%LOCALAPPDATA%\Touchdown\logs` and contain your tasks and what the model saw.
+- It does not type into terminals or password fields, does not touch password managers, and it cannot press its own approval button.
+- A spoken "yes" allows a step, and it cannot tell whose voice it was. Turn the microphone off if other people are in the room.
+- Your key is encrypted for your Windows account. Logs stay in `%LOCALAPPDATA%\Touchdown\logs` and contain your tasks and what the model saw. The memory is in `memory.json` next to them.
 
 ## How it works
 
@@ -102,7 +105,7 @@ dotnet test
 
 ## Limits
 
-Main screen only. Approvals need a click or Tab, and it does not speak. Windows that run as administrator cannot be controlled.
+Main screen only. It does not speak. Windows that run as administrator cannot be controlled.
 
 ## License
 

@@ -17,6 +17,8 @@ public static class SafetyRules
     private static readonly string[] MessageWords = ["mesaj", "message", "yorum", "comment", "yanit", "reply", "e posta", "email", "neler oluyor", "what s happening"];
     private static readonly string[] Terminals = ["cmd", "powershell", "pwsh", "windowsterminal", "conhost", "openconsole", "wt", "mintty", "bash", "wsl"];
 
+    private static readonly string[] PasswordManagers = ["1password", "bitwarden", "keepass", "dashlane", "nordpass", "protonpass", "proton pass", "lastpass", "enpass", "roboform"];
+
     public static bool IsRiskyButton(string? name) => HasWord(name, RiskyWords);
 
     /// <summary>Enter in a message box sends it.</summary>
@@ -24,6 +26,9 @@ public static class SafetyRules
 
     /// <summary>The agent never types commands: a page could trick it into running one.</summary>
     public static bool IsTerminal(string? processName) => Terminals.Contains((processName ?? "").ToLowerInvariant());
+
+    /// <summary>Only the user works in a password manager.</summary>
+    public static bool IsPasswordManager(string? processName) => PasswordManagers.Any(name => (processName ?? "").StartsWith(name, StringComparison.OrdinalIgnoreCase));
 
     public static bool IsBlockedKey(string keys)
     {

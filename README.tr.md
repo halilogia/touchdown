@@ -18,11 +18,13 @@ Bilgisayar kullanan ajanlar uzun işi yarıda bırakıp "bitti" diyebiliyor. Tou
 - **Oyunlar için daha güçlü model.** Varsayılan Haiku 5.5'tir. GPT-6.1 Terra, Ayarlar → Model bölümünde tek tıkla seçilir: skydive-game-bench'ten beş strateji oyunu birer kez oynandığında Terra 4'ünü (0,34 $), Haiku 1'ini (0,18 $) geçti.
 - **Planını güncel tutar.** Uzun işte ikinci bir istek her 10 adımda bir işe uzaktan bakar ve stratejiyi yeniler, adımlar bu sırada sürer. Bunun küçük bir ek maliyeti vardır.
 - **Düğmelerin ne yaptığını unutmaz.** Her tıklamanın amacını yazar ve düğmelerin gerçekte ne yaptığını bir listede tutar, böylece aynı yanlış tıklamayı tekrarlamamaya çalışır.
+- **Önceki işleri hatırlar.** Son beş işi ve her programda öğrendiği düğmeleri sonraki işte bilir. Ayarlar → Kişisel bölümünden kapatabilir veya silebilirsin.
+- **Kalıcı isteklerine uyar.** Ayarlar → Kişisel bölümüne bir kez yaz, örneğin "E-posta için Gmail kullan".
 - **Okuduğunu unutmaz.** Uzun sayfa veya sohbette kaydırmadan önce her ekranda yazanı not eder, cevabı hepsinden çıkarır.
 - **Beklemek ücretsiz.** Sayfa açılırken veya rakip düşünürken ekranı program izler, model çağrılmaz.
 - **Eski ekrana göre adım atılmaz.** Model düşünürken karşı taraf bir şey yaptıysa eskiyen adım atılır, yeniden karar verilir.
 - **Fare önce senin.** Tıklarken veya yazarken fareye ya da klavyeye dokunursan duraklar; 1,5 saniye dokunmayınca ekrana yeniden bakıp kendisi sürer. Durdur düğmesi veya iki kez Esc işi bitirir. Yalnız o düşünürken bir şey yaptıysan ekrana yeniden bakar.
-- **Kesin sınır.** Her iş senin dolar sınırında, 300 adımda veya 60 dakikada durur. Dolar sınırına her adımın başında bakıldığı için az miktarda aşılabilir.
+- **Kesin sınır.** Her iş senin dolar sınırında, 300 adımda veya 60 dakikada durur ve aynı miktar kadar daha sürsün mü diye sorar. Dolar sınırına her adımın başında bakıldığı için az miktarda aşılabilir.
 
 ## Kullanım
 
@@ -43,16 +45,16 @@ dotnet run --project src/Touchdown -c Release
 | | |
 |---|---|
 | **Ctrl+Alt+Boşluk** | Çubuğu açar ve dinler. Yeniden basınca hemen başlar. |
-| **Enter** | Yazılan işi başlatır |
-| **Tab** | Sorduğu adıma izin verir (soru çıktıktan bir saniye sonra) |
+| **Enter** | Yazılan işi başlatır veya çalışırken yazdığın yönlendirmeyi gönderir |
+| **Tab** | Sorduğu adıma izin verir (soru çıktıktan bir saniye sonra). "Evet" demek de olur. |
 | **Esc** | Dinlemekten vazgeçer, çizimleri siler |
 | **İki kez Esc** | Çalışan işi durdurur |
 
-Kısayol ayarlardan Ctrl+Shift+Boşluk yapılabilir.
+Kısayol ayarlardan Ctrl+Shift+Boşluk yapılabilir, fare de oradan yavaşlatılıp hızlandırılabilir.
 
 ## Ekranda cevap
 
-Gördüğün bir şeyi sor, örneğin "boyutu nereden değiştiririm?". Senin yerine tıklamak yerine ekranın üstüne baloncuk, ok ve çerçeveyle cevap verir. Çizimler dururken çalışmaya devam edebilirsin. Baloncuğu sürükleyip taşıyabilir, × ile kapatabilirsin; taşıdığın baloncuk sen kapatana kadar kalır. **Esc** hepsini siler, sözle de sildirebilirsin; silmezsen okuyacak kadar durup kendiliğinden kaybolur.
+Gördüğün bir şeyi sor, örneğin "boyutu nereden değiştiririm?". Senin yerine tıklamak yerine ekranın üstüne baloncuk, ok, çerçeve ve daireyle cevap verir. Çizimler dururken çalışmaya devam edebilirsin. Baloncuğu sürükleyip taşıyabilir, × ile kapatabilirsin; taşıdığın baloncuk sen kapatana kadar kalır. **Esc** hepsini siler, sözle de sildirebilirsin; silmezsen okuyacak kadar durup kendiliğinden kaybolur.
 
 <p align="center"><img src="screenshots/v0.8.0/drawing-tr.png" width="680" alt="Bir satranç maçında örnek: atın neden kaybedildiği sorulunca ok ve baloncuk korunan kareyi gösteriyor"></p>
 
@@ -62,18 +64,19 @@ Gördüğün bir şeyi sor, örneğin "boyutu nereden değiştiririm?". Senin ye
 
 Türkçe: **Powered by mihu** ([turkish-stt-66m-v2](https://huggingface.co/mihuai/turkish-stt-66m-v2), mihu Community License). İngilizce: Banafo'nun [Kroko ASR](https://huggingface.co/Banafo/Kroko-ASR) topluluk modeli (CC BY-SA). Modeller bu depoda bulunmaz.
 
-**Çalışırken de dinler**, işi yazarak başlatsan bile; yeter ki dilinin konuşma modeli inmiş olsun. Bir tuşa basmadan konuş. "Bu sefer d4 oyna" dersen model düşünmeyi bırakır, sözünü okur ve yönünü değiştirir. Yalnız "dur" dersen modele sormadan hemen durur. Dinlemenin maliyeti yoktur. Bilgisayarın kendi çaldığı konuşma (video, oyun koçu) da bu bilgisayarda yazıya çevrilip duyduklarından çıkarılır; saklanmaz ve gönderilmez. Odadaki başkasını yine duyabilir; mikrofon düğmesi kapatıp açar.
+**Çalışırken de dinler**, işi yazarak başlatsan bile; yeter ki dilinin konuşma modeli inmiş olsun. Bir tuşa basmadan konuş. "Bu sefer d4 oyna" dersen model düşünmeyi bırakır, sözünü okur ve yönünü değiştirir. Yalnız "dur" dersen modele sormadan hemen durur. Çubuktaki alana yazarak da yön verebilirsin; sen yazarken bekler. Dinlemenin maliyeti yoktur. Bilgisayarın kendi çaldığı konuşma (video, oyun koçu) da bu bilgisayarda yazıya çevrilip duyduklarından çıkarılır; saklanmaz ve gönderilmez. Odadaki başkasını yine duyabilir; mikrofon düğmesi kapatıp açar.
 
 ## Gizlilik ve güvenlik
 
 - İş sürerken **ana ekranının görüntüsü OpenRouter üzerinden modele gider**. Özel pencereleri önce kapat.
 - Gönderme, silme, yayınlama, satın alma ve ödeme düğmelerinden önce sorar. Bu bir garanti değildir: adı okunamayan düğme yalnız model riskli derse yakalanır.
-- Terminale ve parola alanına yazmaz, kendi onay düğmesine basamaz.
-- Anahtarın Windows hesabın için şifrelenir. Kayıtlar `%LOCALAPPDATA%\Touchdown\logs` içinde kalır; verdiğin işleri ve modelin gördüklerini içerir.
+- Terminale ve parola alanına yazmaz, parola yöneticilerine dokunmaz, kendi onay düğmesine basamaz.
+- Söylenen "evet" adıma izin verir ve kimin sesi olduğunu ayıramaz. Odada başkaları varsa mikrofonu kapat.
+- Anahtarın Windows hesabın için şifrelenir. Kayıtlar `%LOCALAPPDATA%\Touchdown\logs` içinde kalır; verdiğin işleri ve modelin gördüklerini içerir. Hafıza yanlarındaki `memory.json` dosyasındadır.
 
 ## Sınırlar
 
-Yalnız ana ekran. Onay için tıklamak veya Tab'a basmak gerekir, sesli cevap vermez. Yönetici olarak açılmış pencereler kullanılamaz.
+Yalnız ana ekran. Sesli cevap vermez. Yönetici olarak açılmış pencereler kullanılamaz.
 
 ## Lisans
 

@@ -15,6 +15,9 @@ public sealed class TaskHistory(int keep = 14)
     private string _found = "";
     private int _count;
 
+    /// <summary>What is known besides this task: the standing wishes of the user and earlier tasks.</summary>
+    public string Background { get; init; } = "";
+
     public void Add(Plan plan, IEnumerable<string> results)
     {
         _count++;
@@ -42,6 +45,13 @@ public sealed class TaskHistory(int keep = 14)
             _controls.RemoveAt(0);
     }
 
+    /// <summary>A control known from an earlier task. What this task found out itself counts more.</summary>
+    public void Recall(KnownControl control)
+    {
+        if (_controls.Count < MaxControls && !_controls.Any(known => known.Name.Equals(control.Name, StringComparison.OrdinalIgnoreCase)))
+            _controls.Insert(0, control with { Does = control.Does + " (from an earlier task)" });
+    }
+
     public void Hint(string text) => _hint = text;
 
     /// <summary>The result of a review, made from what was known at <paramref name="turn"/>.</summary>
@@ -51,6 +61,8 @@ public sealed class TaskHistory(int keep = 14)
     public override string ToString()
     {
         var text = new StringBuilder();
+        if (Background.Length > 0)
+            text.AppendLine(Background);
         text.AppendLine($"YOUR NOTES:\n{(_notes.Length == 0 ? "(none yet)" : _notes)}");
         if (_controls.Count > 0)
             text.AppendLine("CONTROLS YOU KNOW (what they really do):");

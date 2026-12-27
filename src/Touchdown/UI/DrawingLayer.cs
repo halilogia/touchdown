@@ -19,6 +19,11 @@ internal sealed class DrawingLayer : Window
     private const double BubbleWidth = 340, LongWidth = 560, Gap = 34, Edge = 12;
     private static readonly Brush Amber = Frozen(0xFF, 0xF2, 0xB8, 0x4B), Paper = Frozen(0xF7, 0x18, 0x1A, 0x1F), Ink = Frozen(0xFF, 0xF3, 0xF1, 0xEC);
 
+    private static readonly Dictionary<string, Brush> Colors = new()
+    {
+        ["red"] = Frozen(0xFF, 0xF2, 0x5C, 0x4B), ["green"] = Frozen(0xFF, 0x6F, 0xCF, 0x7F), ["blue"] = Frozen(0xFF, 0x5B, 0xA8, 0xF5), ["white"] = Frozen(0xFF, 0xF3, 0xF1, 0xEC)
+    };
+
     private readonly Canvas _canvas = new();
     private readonly List<Note> _notes = [];
     private readonly List<Rect> _arrows = [];
@@ -172,17 +177,18 @@ internal sealed class DrawingLayer : Window
         {
             case "bubble": Bubble(d, screen); break;
             case "arrow": Arrow(d, screen); break;
-            case "box": Box(d, screen); break;
+            case "box" or "circle": Frame(d, screen); break;
         }
     }
 
     private void Bubble(Drawing d, Size screen)
     {
-        var body = Words(d.Text);
+        var color = ColorOf(d);
+        var body = Words(d.Text, color);
         body.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
         var target = new Point(d.X, d.Y);
         var place = PlaceBubble(target, body.DesiredSize, screen, Taken, _arrows);
-        var tail = new Polygon { Points = Tail(place, target), Fill = Amber };
+        var tail = new Polygon { Points = Tail(place, target), Fill = color };
         Show(tail);
         AddNote(body, place, target, tail);
     }
@@ -217,35 +223,38 @@ internal sealed class DrawingLayer : Window
 
     private void Arrow(Drawing d, Size screen)
     {
+        var color = ColorOf(d);
         Point from = new(d.X, d.Y), to = new(d.X2, d.Y2);
         var along = to - from;
         if (along.Length < 8) return;
         along.Normalize();
         var across = new Vector(-along.Y, along.X);
         var neck = to - along * 20;
-        var line = new Line { X1 = from.X, Y1 = from.Y, X2 = neck.X, Y2 = neck.Y, Stroke = Amber, StrokeThickness = 5, StrokeStartLineCap = PenLineCap.Round, Effect = Shadow() };
-        var head = new Polygon { Points = [to, neck + across * 12, neck - across * 12], Fill = Amber };
+        var line = new Line { X1 = from.X, Y1 = from.Y, X2 = neck.X, Y2 = neck.Y, Stroke = color, StrokeThickness = 5, StrokeStartLineCap = PenLineCap.Round, Effect = Shadow() };
+        var head = new Polygon { Points = [to, neck + across * 12, neck - across * 12], Fill = color };
         Show(line);
         Show(head);
         // Small pieces along the line, because one rectangle around a slanted arrow would block far too much.
         for (double at = 0, length = (to - from).Length; at <= length; at += 16)
             _arrows.Add(new Rect(from + along * at - new Vector(8, 8), new Size(16, 16)));
         if (d.Text.Length == 0) return;
-        var words = Words(d.Text);
+        var words = Words(d.Text, color);
         words.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
         // The words sit behind the arrow's tail.
         Put(words, new Point(from.X - words.DesiredSize.Width / 2 - along.X * (words.DesiredSize.Width / 2 + 10), from.Y - words.DesiredSize.Height / 2 - along.Y * (words.DesiredSize.Height / 2 + 10)), screen, line, head);
     }
 
-    private void Box(Drawing d, Size screen)
+    private void Frame(Drawing d, Size screen)
     {
+        var color = ColorOf(d);
         var frame = new Rect(new Point(d.X, d.Y), new Point(d.X2, d.Y2));
-        var shape = new Rectangle { Width = Math.Max(8, frame.Width), Height = Math.Max(8, frame.Height), RadiusX = 8, RadiusY = 8, Stroke = Amber, StrokeThickness = 4, Effect = Shadow() };
+        Shape shape = d.Kind == "circle" ? new Ellipse() : new Rectangle { RadiusX = 8, RadiusY = 8 };
+        (shape.Width, shape.Height, shape.Stroke, shape.StrokeThickness, shape.Effect) = (Math.Max(8, frame.Width), Math.Max(8, frame.Height), color, 4, Shadow());
         Canvas.SetLeft(shape, frame.X);
         Canvas.SetTop(shape, frame.Y);
         Show(shape);
         if (d.Text.Length == 0) return;
-        var words = Words(d.Text);
+        var words = Words(d.Text, color);
         words.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
         double above = frame.Y - words.DesiredSize.Height - 6;
         Put(words, new Point(frame.X, above >= Edge ? above : frame.Bottom + 6), screen, shape);
@@ -280,15 +289,17 @@ internal sealed class DrawingLayer : Window
         _canvas.Children.Add(part);
     }
 
-    /// <summary>Every text looks the same: a dark bubble, because the page behind it may be any colour.</summary>
-    private static Border Words(string text)
+    private static Brush ColorOf(Drawing d) => Colors.GetValueOrDefault(d.Color, Amber);
+
+    /// <summary>Every text looks the same: a dark bubble, because the page behind it may be any colour. Only its edge has the colour of the drawing.</summary>
+    private static Border Words(string text, Brush color)
     {
-        var close = new Border { Background = Brushes.Transparent, Cursor = Cursors.Hand, Padding = new Thickness(8, 0, 2, 4), VerticalAlignment = VerticalAlignment.Top, ToolTip = T("Kapat", "Close"), Child = new TextBlock { Text = "×", FontSize = 18, Foreground = Amber } };
+        var close = new Border { Background = Brushes.Transparent, Cursor = Cursors.Hand, Padding = new Thickness(8, 0, 2, 4), VerticalAlignment = VerticalAlignment.Top, ToolTip = T("Kapat", "Close"), Child = new TextBlock { Text = "×", FontSize = 18, Foreground = color } };
         DockPanel.SetDock(close, Dock.Right);
         var words = new TextBlock { Text = text, FontSize = 16, Foreground = Ink, MaxWidth = text.Length > 400 ? LongWidth : BubbleWidth, TextWrapping = TextWrapping.Wrap };
         return new Border
         {
-            Cursor = Cursors.SizeAll, Background = Paper, BorderBrush = Amber, BorderThickness = new Thickness(2), CornerRadius = new CornerRadius(14), Padding = new Thickness(14, 9, 8, 10), Effect = Shadow(),
+            Cursor = Cursors.SizeAll, Background = Paper, BorderBrush = color, BorderThickness = new Thickness(2), CornerRadius = new CornerRadius(14), Padding = new Thickness(14, 9, 8, 10), Effect = Shadow(),
             Child = new DockPanel { Children = { close, words } }
         };
     }

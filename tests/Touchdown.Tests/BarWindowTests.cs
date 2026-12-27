@@ -182,6 +182,17 @@ public class BarWindowTests
     }
 
     [Test]
+    public void DirectionsCanBeTyped_OnlyWhileItWorks_AndAreNotLostAtTheEnd()
+    {
+        Assert.That(Part<Border>("SteerPanel").Visibility, Is.EqualTo(Visibility.Collapsed));
+        _bar.ShowWorking(true, "iş");
+        Assert.That(Part<Border>("SteerPanel").Visibility, Is.EqualTo(Visibility.Visible));
+        Part<TextBox>("Steer").Text = "bir de tarihi yaz";
+        _bar.ShowResult(new RunResult(Ending.Finished, "Bitti.", 1, 0, TimeSpan.Zero));
+        Assert.That(Part<TextBox>("Goal").Text, Is.EqualTo("bir de tarihi yaz"));
+    }
+
+    [Test]
     public void OnlyTheLastThreeSteps_AreShown()
     {
         _bar.ShowWorking(true, "iş");
@@ -200,7 +211,7 @@ public class BarWindowTests
             var cards = ((System.Windows.Controls.Primitives.UniformGrid)window.FindName("Cards")).Children.OfType<RadioButton>().ToList();
             Assert.That(cards.Single(c => c.IsChecked == true).Tag, Is.EqualTo(new AppSettings().Model));
             var folder = Environment.GetEnvironmentVariable("TOUCHDOWN_PICTURES");
-            foreach (var section in new[] { "General", "Model", "Speech", "Privacy" })
+            foreach (var section in new[] { "General", "Personal", "Model", "Speech", "Privacy" })
             {
                 ((RadioButton)window.FindName(section + "Section")).IsChecked = true;
                 Pump(60);

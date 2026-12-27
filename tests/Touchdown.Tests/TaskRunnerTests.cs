@@ -32,7 +32,7 @@ public class TaskRunnerTests
 
     private sealed class FakeDesktop : IDesktop
     {
-        public Task<ScreenView> LookAsync(CancellationToken ct) => Task.FromResult(new ScreenView([], 100, 100, "test", []));
+        public Task<ScreenView> LookAsync(CancellationToken ct) => Task.FromResult(new ScreenView([], 100, 100, "test (test)", []));
         public Task<ActionResult> RunAsync(AgentAction a, ScreenView v, CancellationToken ct) { Actions++; OnRun?.Invoke(); ct.ThrowIfCancellationRequested(); return Task.FromResult(new ActionResult(true, "")); }
         public Action? OnRun;
         public Task<bool> WaitForChangeAsync(Region? r, ScreenView v, bool a, bool reply, TimeSpan l, CancellationToken ct) => Task.FromResult(true);
@@ -258,6 +258,38 @@ public class TaskRunnerTests
     }
 
     [Test]
+    public async Task AtALimit_TheUserCanLetItGoOn()
+    {
+        int asked = 0;
+        var model = new FakeModel([.. Enumerable.Repeat(Turn("continue", Click), 6), Turn("finished")], true);
+        var result = await new TaskRunner(model, new FakeDesktop(), new NoLog(), new Limits(Turns: 3), _ => { }) { AskToGoOn = (_, _) => { asked++; return Task.FromResult(true); } }.RunAsync("maç", default);
+        Assert.That(result.Ending, Is.EqualTo(Ending.Finished));
+        Assert.That(asked, Is.EqualTo(2));
+    }
+
+    [Test]
+    public async Task EarlierTasksAndWishes_ReachTheNextTask()
+    {
+        var file = Path.Combine(TestContext.CurrentContext.WorkDirectory, Guid.NewGuid().ToString("N"), "memory.json");
+        try
+        {
+            var first = new FakeModel([Turn("continue", Click) with { Controls = [new("bag", "opens the shop")] }, Turn("finished")], true);
+            await new TaskRunner(first, new FakeDesktop(), new NoLog(), new Limits(), _ => { }) { Memory = new TaskMemory(file) }.RunAsync("ilk maç" + TaskRunner.SpokenNote, default);
+            var second = new FakeModel([Turn("finished")], true);
+            await new TaskRunner(second, new FakeDesktop(), new NoLog(), new Limits(), _ => { }) { Memory = new TaskMemory(file), Instructions = "Gmail kullan" }.RunAsync("ikinci", default);
+            Assert.That(second.Histories[0], Does.Contain("\"ilk maç\" -> Finished: sonuç").And.Contain("Gmail kullan").And.Contain("bag: opens the shop (from an earlier task)"));
+            new TaskMemory(file).Forget();
+            Assert.That(new TaskMemory(file).LatestTasks(), Is.Empty);
+        }
+        finally { Directory.Delete(Path.GetDirectoryName(file)!, true); }
+    }
+
+    [TestCase("TacticsUI (DEBUG) (Godot_v4.8)", "TacticsUI (DEBUG) (godot_v4.8)")]
+    [TestCase("liste.txt - Not Defteri (notepad)", "Not Defteri (notepad)")]
+    [TestCase("Maç - Chess.com - Google Chrome (chrome)", "Chess.com - Google Chrome (chrome)")]
+    public void ControlsBelongToAProgramOrSite(string window, string name) => Assert.That(TaskMemory.NameOf(window), Is.EqualTo(name));
+
+    [Test]
     public async Task Stop_EndsAsStopped()
     {
         var result = await Run(new FakeModel([]), ct: new CancellationToken(true));
@@ -280,6 +312,8 @@ public class TaskRunnerTests
         Assert.That(SafetyRules.IsBlockedKey("win+r"));
         Assert.That(SafetyRules.IsBlockedKey("win"), Is.False);
         Assert.That(SafetyRules.IsTerminal("WindowsTerminal"));
+        Assert.That(SafetyRules.IsPasswordManager("KeePassXC"));
+        Assert.That(SafetyRules.IsPasswordManager("notepad"), Is.False);
         Assert.That(SafetyRules.IsAllowedAddress("file:///C:/x.exe"), Is.False);
         Assert.That(SafetyRules.IsAllowedAddress("https://www.chess.com"));
     }

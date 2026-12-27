@@ -14,6 +14,7 @@
                 <StackPanel>
                     <TextBlock x:Name="Heading" FontSize="18" FontWeight="SemiBold" Margin="13,0,0,16"/>
                     <RadioButton x:Name="GeneralSection" GroupName="Sections" Style="{StaticResource Section}" Checked="OnSection"/>
+                    <RadioButton x:Name="PersonalSection" GroupName="Sections" Style="{StaticResource Section}" Checked="OnSection"/>
                     <RadioButton x:Name="ModelSection" GroupName="Sections" Style="{StaticResource Section}" Content="Model" Checked="OnSection"/>
                     <RadioButton x:Name="SpeechSection" GroupName="Sections" Style="{StaticResource Section}" Checked="OnSection"/>
                     <RadioButton x:Name="PrivacySection" GroupName="Sections" Style="{StaticResource Section}" Checked="OnSection"/>
@@ -38,6 +39,21 @@
                             <RadioButton x:Name="OwnShortcut" GroupName="Shortcut" Style="{StaticResource Pill}" HorizontalAlignment="Left" Margin="0,0,0,8"/>
                             <RadioButton x:Name="SkydiveShortcut" GroupName="Shortcut" Style="{StaticResource Pill}" HorizontalAlignment="Left"/>
                         </StackPanel>
+                        <TextBlock x:Name="SpeedLabel" Margin="0,22,0,8"/>
+                        <StackPanel Orientation="Horizontal">
+                            <RadioButton x:Name="DeliberateChoice" GroupName="Speed" Style="{StaticResource Pill}"/>
+                            <RadioButton x:Name="BalancedChoice" GroupName="Speed" Style="{StaticResource Pill}"/>
+                            <RadioButton x:Name="FastChoice" GroupName="Speed" Style="{StaticResource Pill}"/>
+                        </StackPanel>
+                    </StackPanel>
+
+                    <StackPanel x:Name="PersonalPanel" Visibility="Collapsed">
+                        <TextBlock x:Name="InstructionsLabel" TextWrapping="Wrap"/>
+                        <TextBox x:Name="InstructionsBox" Style="{StaticResource Input}" CaretBrush="{StaticResource Amber}" Height="130" Margin="0,6,0,20" MaxLength="1000"
+                                 AcceptsReturn="True" TextWrapping="Wrap" VerticalContentAlignment="Top" VerticalScrollBarVisibility="Auto"/>
+                        <CheckBox x:Name="MemoryBox"/>
+                        <TextBlock x:Name="MemoryText" Foreground="{StaticResource Quiet}" FontSize="12" TextWrapping="Wrap" Margin="0,8,0,12"/>
+                        <Button x:Name="ForgetButton" HorizontalAlignment="Left" Click="OnForget"/>
                     </StackPanel>
 
                     <StackPanel x:Name="ModelPanel" Visibility="Collapsed">

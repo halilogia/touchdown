@@ -5,7 +5,7 @@ namespace Touchdown;
 /// <summary>Sends real mouse and keyboard input. Whatever is pressed is always released.</summary>
 internal static class InputSender
 {
-    private const uint LeftDown = 2, LeftUp = 4, RightDown = 8, RightUp = 16, Wheel = 0x800, KeyUp = 2, Unicode = 4, Extended = 1;
+    private const uint LeftDown = 2, LeftUp = 4, RightDown = 8, RightUp = 16, MiddleDown = 32, MiddleUp = 64, Wheel = 0x800, KeyUp = 2, Unicode = 4, Extended = 1;
 
     private static readonly Dictionary<string, ushort> Keys = new()
     {
@@ -29,34 +29,55 @@ internal static class InputSender
         return codes.Count is > 0 and <= 4 ? [.. codes] : null;
     }
 
-    public static async Task ClickAsync(int x, int y, bool right, int times, CancellationToken ct)
+    private const int ShortPress = 35, Glides = 10; // milliseconds between two positions of a gliding pointer
+
+    /// <param name="holdMs">How long the button stays down. 0 is a normal click.</param>
+    public static async Task ClickAsync(int x, int y, string op, int holdMs, Pace pace, CancellationToken ct)
     {
-        Native.SetCursorPos(x, y);
-        await Task.Delay(40, ct);
+        var (down, up) = op switch { "right_click" => (RightDown, RightUp), "middle_click" => (MiddleDown, MiddleUp), _ => (LeftDown, LeftUp) };
+        int times = op == "double_click" ? 2 : 1;
+        await GlideAsync(x, y, pace, ct);
+        await Task.Delay(pace.Of(40), ct);
         for (int i = 0; i < times; i++)
         {
-            Mouse(right ? RightDown : LeftDown);
-            try { await Task.Delay(35, CancellationToken.None); }
-            finally { Mouse(right ? RightUp : LeftUp); }
+            Mouse(down);
+            try { await Task.Delay(Math.Max(ShortPress, holdMs), holdMs > 0 ? ct : CancellationToken.None); }
+            finally { Mouse(up); }
             if (i + 1 < times) await Task.Delay(60, ct);
         }
     }
 
     public static void Move(int x, int y) => Native.SetCursorPos(x, y);
 
-    public static async Task DragAsync(int x, int y, int x2, int y2, CancellationToken ct)
+    /// <summary>Moves the pointer so that the user can follow it, or at once when the pace has no glide.</summary>
+    public static async Task GlideAsync(int x, int y, Pace pace, CancellationToken ct)
     {
+        if (pace.GlideMs > 0 && Native.GetCursorPos(out var from))
+        {
+            int steps = pace.GlideMs / Glides;
+            for (int i = 1; i < steps; i++)
+            {
+                double part = (1 - Math.Cos(Math.PI * i / steps)) / 2; // slow at both ends
+                Native.SetCursorPos(from.X + (int)((x - from.X) * part), from.Y + (int)((y - from.Y) * part));
+                await Task.Delay(Glides, ct);
+            }
+        }
         Native.SetCursorPos(x, y);
-        await Task.Delay(60, ct);
+    }
+
+    public static async Task DragAsync(int x, int y, int x2, int y2, Pace pace, CancellationToken ct)
+    {
+        await GlideAsync(x, y, pace, ct);
+        await Task.Delay(pace.Of(60), ct);
         Mouse(LeftDown);
         try
         {
             for (int i = 1; i <= 12; i++)
             {
-                await Task.Delay(15, ct);
+                await Task.Delay(pace.Of(15), ct);
                 Native.SetCursorPos(x + (x2 - x) * i / 12, y + (y2 - y) * i / 12);
             }
-            await Task.Delay(60, ct);
+            await Task.Delay(pace.Of(60), ct);
         }
         finally { Mouse(LeftUp); }
     }
@@ -75,6 +96,14 @@ internal static class InputSender
     {
         foreach (var key in keys) Key(key, '\0', 0);
         foreach (var key in keys.Reverse()) Key(key, '\0', KeyUp);
+    }
+
+    /// <summary>Holds keys down while something else is done, and always lets them go.</summary>
+    public static async Task HoldAsync(ushort[] keys, Func<Task> meanwhile)
+    {
+        foreach (var key in keys) Key(key, '\0', 0);
+        try { await meanwhile(); }
+        finally { foreach (var key in keys.Reverse()) Key(key, '\0', KeyUp); }
     }
 
     /// <summary>Presses letters one by one as real keys at a pace, for instruments and games that ignore text typed at once. A space is a rest.</summary>
@@ -99,13 +128,13 @@ internal static class InputSender
         return (scan >> 8 & 1) != 0 ? [0x10, code] : [code];
     }
 
-    public static async Task TypeAsync(string text, CancellationToken ct)
+    public static async Task TypeAsync(string text, Pace pace, CancellationToken ct)
     {
         foreach (var c in text.Replace("\r\n", "\n"))
         {
             if (c == '\n') Press([0x0D]);
             else { Key(0, c, Unicode); Key(0, c, Unicode | KeyUp); }
-            await Task.Delay(4, ct);
+            await Task.Delay(pace.LetterMs, ct);
         }
     }
 

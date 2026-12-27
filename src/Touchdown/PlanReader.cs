@@ -33,7 +33,7 @@ public static class PlanReader
                 actions.Add(new AgentAction(
                     Text(a, "op"), Number(a, "x"), Number(a, "y"), Number(a, "x2"), Number(a, "y2"),
                     a.TryGetProperty("id", out var id) && id.ValueKind == JsonValueKind.Number ? id.GetInt32() : null,
-                    Text(a, "text"), (int)Number(a, "amount"), Flag(a, "risky"), Text(a, "why")));
+                    Text(a, "text"), (int)Number(a, "amount"), Flag(a, "risky"), Text(a, "why"), Text(a, "color")));
         if (list.ValueKind == JsonValueKind.Array && list.EnumerateArray().Any(LacksTarget))
             throw new FormatException("a step does not say where");
         ScrollWhereThePointerWasPut(actions);
@@ -81,7 +81,7 @@ public static class PlanReader
     /// <summary>A click without a place must never become a click in the corner of the screen.</summary>
     private static bool LacksTarget(JsonElement a) => Text(a, "op") switch
     {
-        "click" or "double_click" or "right_click" or "move" or "drag" => !IsNumber(a, "id") && !(IsNumber(a, "x") && IsNumber(a, "y")),
+        "click" or "double_click" or "right_click" or "middle_click" or "move" or "drag" => !IsNumber(a, "id") && !(IsNumber(a, "x") && IsNumber(a, "y")),
         "scroll" => !IsNumber(a, "amount"),
         _ => false
     };

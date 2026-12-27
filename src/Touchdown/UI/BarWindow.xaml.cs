@@ -68,6 +68,8 @@ public partial class BarWindow : Window, IUserSurface
         Label(SpeechButton, Speech == SpeechModel.Turkish ? T("Türkçe dinliyorum; İngilizce için tıkla", "I listen in Turkish; click for English") : T("İngilizce dinliyorum; Türkçe için tıkla", "I listen in English; click for Turkish"));
         System.Windows.Automation.AutomationProperties.SetName(Goal, T("Yapılacak iş", "Task"));
         StopButton.Content = T("Durdur", "Stop");
+        SteerHint.Text = T("Yön ver veya soru sor…", "Give a direction or ask…");
+        System.Windows.Automation.AutomationProperties.SetName(Steer, T("Çalışırken yön ver", "Give a direction while it works"));
         StopButton.ToolTip = T("Esc'ye iki kez basmak da durdurur", "Pressing Esc twice also stops");
         Hint.Text = IdleHint;
         RefuseButton.Content = T("Yapma", "Don't");
@@ -154,6 +156,7 @@ public partial class BarWindow : Window, IUserSurface
         var front = Native.GetForegroundWindow();
         if (front != IntPtr.Zero && !Native.IsOwnWindow(front) && Native.WindowTitle(front).Length > 0) _lastOther = front;
         if (_running is not null) ShowFacts();
+        if (Steer.IsKeyboardFocused) HoldWhileSteering();
     }
 
     // ---- speaking ----
@@ -286,10 +289,56 @@ public partial class BarWindow : Window, IUserSurface
         if (_running is null) return;
         if (SpokenWords.IsStop(text)) { ShowHeard($"“{text}”"); _running.Cancel(); }
         else if (_question is not null && SpokenWords.IsRefusal(text)) _question.TrySetResult(false);
+        else if (_question is not null && SpokenWords.IsApproval(text)) ApproveByKey();
         else if (SpokenWords.IsInstruction(text)) { ShowHeard($"“{text}”"); _runner?.Tell(text); }
     }
 
+    // ---- typing while a task runs ----
+
+    /// <summary>How long the task waits for the next key in the field. Afterwards it goes on, so a forgotten cursor never stops it.</summary>
+    private const int WritingPause = 30_000, EmptyPause = 5_000;
+
+    /// <summary>The PC has one keyboard, so the agent rests while the user writes to it.</summary>
+    private void HoldWhileSteering()
+    {
+        if (Native.IdleTime() < (Steer.Text.Length > 0 ? WritingPause : EmptyPause)) _runner?.Touched();
+        else LeaveSteering();
+    }
+
+    private void OnSteerClick(object sender, MouseButtonEventArgs e)
+    {
+        Native.SetExtendedStyle(_handle, Native.NoActivate, false);
+        Activate();
+        Steer.Focus();
+    }
+
+    private void LeaveSteering()
+    {
+        Keyboard.ClearFocus();
+        Native.SetExtendedStyle(_handle, Native.NoActivate, _working);
+        if (_lastOther != IntPtr.Zero) Native.SetForegroundWindow(_lastOther);
+    }
+
+    private void OnSteerKey(object sender, KeyEventArgs e)
+    {
+        if (e.Key is not (Key.Enter or Key.Escape)) return;
+        e.Handled = true;
+        var words = e.Key == Key.Enter ? Steer.Text.Trim() : "";
+        Steer.Clear();
+        LeaveSteering();
+        if (words.Length == 0) return;
+        ShowHeard($"“{words}”");
+        if (SpokenWords.IsStop(words)) _running?.Cancel();
+        else _runner?.Tell(words, typed: true);
+    }
+
+    private void OnSteerChanged(object sender, TextChangedEventArgs e) => SteerHint.Visibility = Steer.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+
     // ---- running a task ----
+
+    /// <summary>Asked when a limit is reached. The task waits instead of being lost halfway.</summary>
+    private Task<bool> AskToGoOnAsync(string reached, CancellationToken ct) =>
+        AskAsync(reached + "\n" + T("İzin verirsen aynı sınır kadar daha sürer.", "If you allow it, it goes on for the same amount again."), ct);
 
     private async Task StartAsync(bool spoken = false)
     {
@@ -309,9 +358,12 @@ public partial class BarWindow : Window, IUserSurface
         try
         {
             await Task.Delay(300);
-            var runner = new TaskRunner(new OpenRouterModel(Http, key, _settings.Model), new WindowsDesktop(this), log,
+            var runner = new TaskRunner(new OpenRouterModel(Http, key, _settings.Model), new WindowsDesktop(this, _settings.Speed), log,
                 new Limits(Dollars: _settings.Budget), p => Dispatcher.BeginInvoke(() => ShowProgress(p)))
-                { QuickSteps = _settings.QuickSteps && OpenRouterModel.CanSkipThinking(_settings.Model) };
+                {
+                    QuickSteps = _settings.QuickSteps && OpenRouterModel.CanSkipThinking(_settings.Model), Instructions = _settings.Instructions,
+                    Memory = _settings.Memory ? new TaskMemory(TaskMemory.DefaultFile) : null, AskToGoOn = AskToGoOnAsync
+                };
             _runner = runner;
             ExpectHand();
             // Typed tasks are listened to as well, but a speech model is never downloaded unasked.
@@ -415,7 +467,9 @@ public partial class BarWindow : Window, IUserSurface
         ShowWorking(false);
         ShowStatus($"{title}: {message}", facts);
         SetDot(color, false);
-        Goal.Clear();
+        // Words that were not sent in time are not lost.
+        Goal.Text = Steer.Text;
+        Steer.Clear();
     }
 
     internal void ShowWorking(bool working, string goal = "")
@@ -424,7 +478,7 @@ public partial class BarWindow : Window, IUserSurface
         // While working the bar never takes the keyboard, so typed text goes to the program in front.
         Native.SetExtendedStyle(_handle, Native.NoActivate, working);
         Goal.Visibility = StartButton.Visibility = working ? Visibility.Collapsed : Visibility.Visible;
-        WorkText.Visibility = StopButton.Visibility = working ? Visibility.Visible : Visibility.Collapsed;
+        SteerPanel.Visibility = WorkText.Visibility = StopButton.Visibility = working ? Visibility.Visible : Visibility.Collapsed;
         SettingsItem.IsEnabled = !working;
         TitleText.Text = string.Join(' ', goal.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
         TitleText.ToolTip = goal;
@@ -480,7 +534,7 @@ public partial class BarWindow : Window, IUserSurface
     internal const int TimeToRead = 1000;
     private long _askedAt;
 
-    /// <summary>Tab allows the open question. Called from the keyboard thread; the agent's own keys never get here.</summary>
+    /// <summary>Tab or a spoken yes allows the open question. Called from the keyboard thread; the agent's own keys never get here.</summary>
     internal bool ApproveByKey() =>
         _question is { } question && Environment.TickCount64 - Interlocked.Read(ref _askedAt) >= TimeToRead && question.TrySetResult(true);
 

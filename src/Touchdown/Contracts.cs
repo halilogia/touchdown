@@ -3,15 +3,18 @@ namespace Touchdown;
 /// <summary>One step the model asks for. Coordinates are pixels of the screenshot it was given.</summary>
 public sealed record AgentAction(
     string Op, double X = 0, double Y = 0, double X2 = 0, double Y2 = 0,
-    int? Id = null, string? Text = null, int Amount = 0, bool Risky = false, string Why = "");
+    int? Id = null, string? Text = null, int Amount = 0, bool Risky = false, string Why = "", string Color = "")
+{
+    public bool IsClick => Op is "click" or "double_click" or "right_click" or "middle_click";
+}
 
 /// <summary>A control of the program or game on the screen, and what it turned out to do.</summary>
 public sealed record KnownControl(string Name, string Does);
 
-/// <summary>Something shown over the screen for the user: bubble, arrow or box.</summary>
-public sealed record Drawing(string Kind, double X, double Y, double X2, double Y2, string Text)
+/// <summary>Something shown over the screen for the user.</summary>
+public sealed record Drawing(string Kind, double X, double Y, double X2, double Y2, string Text, string Color = "")
 {
-    public static bool IsKind(string op) => op is "bubble" or "arrow" or "box";
+    public static bool IsKind(string op) => op is "bubble" or "arrow" or "box" or "circle";
 }
 
 public sealed record Region(double X, double Y, double Width, double Height);

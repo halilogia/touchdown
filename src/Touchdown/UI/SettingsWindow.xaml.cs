@@ -35,6 +35,10 @@ public partial class SettingsWindow : Window
         (Texts.Language == Texts.Turkish ? TurkishChoice : EnglishChoice).IsChecked = true;
         ((settings.Speech ?? Texts.Language) == Texts.Turkish ? SpeakTurkish : SpeakEnglish).IsChecked = true;
         (settings.Shortcut == AppSettings.SkydiveShortcut ? SkydiveShortcut : OwnShortcut).IsChecked = true;
+        (settings.Speed switch { ActionSpeed.Deliberate => DeliberateChoice, ActionSpeed.Fast => FastChoice, _ => BalancedChoice }).IsChecked = true;
+        InstructionsBox.Text = settings.Instructions;
+        MemoryBox.IsChecked = settings.Memory;
+        ForgetButton.IsEnabled = File.Exists(TaskMemory.DefaultFile);
         // A problem on opening is always about the key.
         (problem.Length > 0 ? ModelSection : GeneralSection).IsChecked = true;
         Problem.Text = problem;
@@ -45,12 +49,22 @@ public partial class SettingsWindow : Window
     {
         Title = Heading.Text = T("Ayarlar", "Settings");
         GeneralSection.Content = T("Genel", "General");
+        PersonalSection.Content = T("Kişisel", "Personal");
         SpeechSection.Content = T("Ses", "Speech");
         PrivacySection.Content = T("Gizlilik", "Privacy");
         LanguageLabel.Text = T("Dil", "Language");
         ShortcutLabel.Text = T("Kısayol (çubuğu açar ve dinlemeye başlar)", "Shortcut (opens the bar and starts listening)");
         OwnShortcut.Content = T("Ctrl+Alt+Boşluk", "Ctrl+Alt+Space");
         SkydiveShortcut.Content = T("Ctrl+Shift+Boşluk (Skydive ile aynı)", "Ctrl+Shift+Space (same as Skydive)");
+        SpeedLabel.Text = T("Fare ve yazma hızı", "Mouse and typing speed");
+        DeliberateChoice.Content = T("Yavaş", "Deliberate");
+        BalancedChoice.Content = T("Dengeli", "Balanced");
+        FastChoice.Content = T("Hızlı", "Fast");
+        InstructionsLabel.Text = T("Her işte uyulacak isteklerin, örneğin \"E-posta için Gmail kullan\"", "What you want in every task, such as \"Use Gmail for email\"");
+        MemoryBox.Content = T("Önceki işleri ve düğmelerin ne yaptığını hatırla", "Remember earlier tasks and what buttons do");
+        MemoryText.Text = T("Son beş iş ve öğrenilen düğmeler bu bilgisayarda saklanır, sonraki işlerde modele gider.", "The last five tasks and the buttons it learned are kept on this PC and go to the model in later tasks.");
+        ForgetButton.Content = T("Hepsini unut", "Forget everything");
+        AutomationProperties.SetName(InstructionsBox, InstructionsLabel.Text);
         KeyLabel.Text = KeyStore.Load() is null ? T("OpenRouter anahtarı", "OpenRouter key") : T("OpenRouter anahtarı (kayıtlı; değiştirmek için yenisini yapıştır)", "OpenRouter key (saved; paste a new one to change it)");
         ModelLabel.Text = T("Seçili model; başka bir OpenRouter modelinin adını da yazabilirsin", "Chosen model; you can also type the name of another OpenRouter model");
         BudgetLabel.Text = T("İş başına en fazla (dolar)", "Most per task (dollars)");
@@ -87,8 +101,14 @@ public partial class SettingsWindow : Window
 
     private void OnSection(object sender, RoutedEventArgs e)
     {
-        foreach (var (section, panel) in new[] { (GeneralSection, GeneralPanel), (ModelSection, ModelPanel), (SpeechSection, SpeechPanel), (PrivacySection, PrivacyPanel) })
+        foreach (var (section, panel) in new[] { (GeneralSection, GeneralPanel), (PersonalSection, PersonalPanel), (ModelSection, ModelPanel), (SpeechSection, SpeechPanel), (PrivacySection, PrivacyPanel) })
             panel.Visibility = section == sender ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void OnForget(object sender, RoutedEventArgs e)
+    {
+        try { new TaskMemory(TaskMemory.DefaultFile).Forget(); ForgetButton.IsEnabled = false; }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { Problem.Text = T("Silinemedi: ", "Could not delete: ") + error.Message; }
     }
 
     private void OnSave(object sender, RoutedEventArgs e)
@@ -110,6 +130,8 @@ public partial class SettingsWindow : Window
         var chosen = Result with
         {
             Model = ModelBox.Text.Trim(), Budget = budget, KeepPictures = PicturesBox.IsChecked == true, QuickSteps = QuickBox.IsChecked == true, Shortcut = shortcut,
+            Speed = DeliberateChoice.IsChecked == true ? ActionSpeed.Deliberate : FastChoice.IsChecked == true ? ActionSpeed.Fast : ActionSpeed.Balanced,
+            Instructions = InstructionsBox.Text.Trim(), Memory = MemoryBox.IsChecked == true,
             Language = TurkishChoice.IsChecked == true ? Texts.Turkish : Texts.English, Speech = SpeakTurkish.IsChecked == true ? Texts.Turkish : Texts.English
         };
         try

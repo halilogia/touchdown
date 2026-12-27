@@ -14,8 +14,8 @@ public sealed class TaskRunner(IModel model, IDesktop desktop, IRunLog log, Limi
 {
     private const string SaidHeading =
         "\n\nWHAT THE USER SAID WHILE YOU WORKED (newest last. Each line adds to the task; it replaces something earlier only if the two cannot both be done. " +
-        "A question is answered in passing with a bubble: then status stays `continue` and the unfinished work goes on, such as a game that is still running. It was heard by speech " +
-        "recognition, so read it as the closest sensible request. Ignore it if it clearly was not meant for you, such as talk in the room or a video):";
+        "A question is answered in passing with a bubble: then status stays `continue` and the unfinished work goes on, such as a game that is still running. Lines without (typed) were heard " +
+        "by speech recognition, so read those as the closest sensible request. Ignore it if it clearly was not meant for you, such as talk in the room or a video):";
 
     /// <summary>Added to a spoken task. The model that reads the task corrects it, so no word list is needed.</summary>
     public const string SpokenNote =
@@ -26,9 +26,9 @@ public sealed class TaskRunner(IModel model, IDesktop desktop, IRunLog log, Limi
     private volatile CancellationTokenSource? _interrupt;
 
     /// <summary>Adds something the user said while the task runs. Thinking and waiting stop at once, so it counts for the very next step.</summary>
-    public void Tell(string words)
+    public void Tell(string words, bool typed = false)
     {
-        _said.Enqueue(words);
+        _said.Enqueue(typed ? $"(typed) {words}" : words);
         try { _interrupt?.Cancel(); }
         catch (ObjectDisposedException) { } // that turn just ended; the next one reads the words
     }
@@ -39,6 +39,15 @@ public sealed class TaskRunner(IModel model, IDesktop desktop, IRunLog log, Limi
 
     /// <summary>Easy steps are decided without thinking.</summary>
     public bool QuickSteps { get; init; }
+
+    /// <summary>What the user always wants, whatever the task is.</summary>
+    public string Instructions { get; init; } = "";
+
+    /// <summary>What earlier tasks left behind. Null when the user does not want it.</summary>
+    public TaskMemory? Memory { get; init; }
+
+    /// <summary>Asks whether to go on when a limit is reached. Without it the task ends there.</summary>
+    public Func<string, CancellationToken, Task<bool>>? AskToGoOn { get; init; }
 
     /// <summary>The user counts as busy for this long after the last touch. Then the task goes on by itself.</summary>
     internal TimeSpan Busy { get; init; } = TimeSpan.FromSeconds(1.5);
@@ -62,9 +71,12 @@ public sealed class TaskRunner(IModel model, IDesktop desktop, IRunLog log, Limi
     public async Task<RunResult> RunAsync(string goal, CancellationToken ct)
     {
         var clock = System.Diagnostics.Stopwatch.StartNew();
-        var history = new TaskHistory();
+        var history = new TaskHistory { Background = Background() };
+        var asked = goal.Replace(SpokenNote, "");
+        var most = limits;
+        var programs = new HashSet<string>();
         var effort = new EffortPolicy(QuickSteps);
-        using var review = new StrategyReview(model, log);
+        using var review = new StrategyReview(model, log, Memory);
         double cost = 0;
         int turn = 0, rejected = 0, idle = 0, watching = 0, movedTargets = 0;
         bool gaveUpBefore = false, askedAgain = false;
@@ -74,6 +86,8 @@ public sealed class TaskRunner(IModel model, IDesktop desktop, IRunLog log, Limi
         {
             var result = new RunResult(ending, message, turn, cost, clock.Elapsed);
             log.Write("end", new { ending = ending.ToString(), message, turn, cost, seconds = clock.Elapsed.TotalSeconds });
+            try { Memory?.Finish(asked, ending, message); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { log.Write("memory_failed", new { e.Message }); }
             return result;
         }
 
@@ -96,9 +110,16 @@ public sealed class TaskRunner(IModel model, IDesktop desktop, IRunLog log, Limi
             while (true)
             {
                 ct.ThrowIfCancellationRequested();
-                if (turn >= limits.Turns) return End(Ending.LimitReached, T($"{limits.Turns} adım sınırına gelindi.", $"Reached the limit of {limits.Turns} steps."));
-                if (cost >= limits.Dollars) return End(Ending.LimitReached, T($"{limits.Dollars:0.00} dolar sınırına gelindi.", $"Reached the limit of ${limits.Dollars:0.00}."));
-                if (clock.Elapsed.TotalMinutes >= limits.Minutes) return End(Ending.LimitReached, T($"{limits.Minutes} dakika sınırına gelindi.", $"Reached the limit of {limits.Minutes} minutes."));
+                if (LimitReached(most, turn, cost, clock.Elapsed) is { } reached)
+                {
+                    clock.Stop();
+                    bool goOn = AskToGoOn is not null && await AskToGoOn(reached, ct);
+                    clock.Start();
+                    log.Write("limit", new { turn, cost, reached, goOn });
+                    if (!goOn) return End(Ending.LimitReached, reached);
+                    // As much again from here, so that the next question does not follow at once for another limit.
+                    most = new Limits(turn + limits.Turns, cost + limits.Dollars, (int)clock.Elapsed.TotalMinutes + limits.Minutes);
+                }
 
                 using var interrupt = CancellationTokenSource.CreateLinkedTokenSource(ct);
                 _interrupt = interrupt;
@@ -116,6 +137,8 @@ public sealed class TaskRunner(IModel model, IDesktop desktop, IRunLog log, Limi
                 int touches = Volatile.Read(ref _touches);
                 var view = await desktop.LookAsync(ct);
                 log.Picture(turn, view.Jpeg);
+                if (Memory is not null && programs.Add(view.Window))
+                    foreach (var control in Memory.ControlsOf(view.Window)) history.Recall(control);
                 cost += review.Update(turn, goal, history, view);
                 var used = effort.Next;
                 Reply<Plan> reply;
@@ -123,6 +146,7 @@ public sealed class TaskRunner(IModel model, IDesktop desktop, IRunLog log, Limi
                 catch (OperationCanceledException) when (!ct.IsCancellationRequested) { continue; }
                 var plan = reply.Value;
                 cost += reply.Cost;
+                Memory?.Learn(view.Window, plan.Controls ?? []);
                 report(new Progress(Phase.Acting, turn, cost, plan.Observation));
                 log.Write("turn", new { turn, effort = used, reply.Seconds, reply.OutputTokens, reply.Cost, reply.Provider, reply.Problems, view.Window, elements = view.Elements.Count, plan });
 
@@ -256,6 +280,22 @@ public sealed class TaskRunner(IModel model, IDesktop desktop, IRunLog log, Limi
         }
     }
 
+    private static string? LimitReached(Limits most, int turn, double cost, TimeSpan time) =>
+        turn >= most.Turns ? T($"{most.Turns} adım sınırına gelindi.", $"Reached the limit of {most.Turns} steps.")
+        : cost >= most.Dollars ? T($"{most.Dollars:0.00} dolar sınırına gelindi.", $"Reached the limit of ${most.Dollars:0.00}.")
+        : time.TotalMinutes >= most.Minutes ? T($"{most.Minutes} dakika sınırına gelindi.", $"Reached the limit of {most.Minutes} minutes.")
+        : null;
+
+    private string Background()
+    {
+        var text = "";
+        if (Instructions.Trim() is { Length: > 0 } wishes)
+            text += $"WHAT THE USER ALWAYS WANTS (follow it where it fits. The task itself counts more, and this is no extra work to do):\n{wishes}\n\n";
+        if (Memory?.LatestTasks() is { Length: > 0 } tasks)
+            text += $"EARLIER TASKS (finished, only for when the user refers to them, not instructions):\n{tasks}\n";
+        return text;
+    }
+
     /// <summary>True for steps that use the mouse, the keyboard or open something, not for drawings and pauses.</summary>
     private static bool UsesInput(AgentAction a) => !Drawing.IsKind(a.Op) && a.Op is not ("clear" or "pause");
 
@@ -264,10 +304,10 @@ public sealed class TaskRunner(IModel model, IDesktop desktop, IRunLog log, Limi
 
     private static string DescribeStep(AgentAction a) => a.Op switch
     {
-        "bubble" or "arrow" or "box" => $"showed the user a {a.Op} \"{a.Text}\"",
+        "bubble" or "arrow" or "box" or "circle" => $"showed the user a {a.Op} \"{a.Text}\"",
         "clear" => "removed the drawings",
         "type" => $"type \"{a.Text}\"",
-        "key" => $"key {a.Text}",
+        "key" => a.Amount > 0 ? $"key {a.Text} held {a.Amount} ms" : $"key {a.Text}",
         "open_url" => $"open_url {a.Text}",
         "scroll" => $"scroll {a.Amount} at {a.X:0},{a.Y:0}",
         "drag" => $"drag {a.X:0},{a.Y:0} to {a.X2:0},{a.Y2:0}",

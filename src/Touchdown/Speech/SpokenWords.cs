@@ -9,9 +9,15 @@ internal static class SpokenWords
         "stop", "stop it", "stop now", "please stop", "okay stop", "cancel", "cancel it", "never mind", "enough"];
     private static readonly string[] Refusals = ["hayır", "yapma", "hayır yapma", "izin verme", "istemiyorum", "no", "don t", "do not", "no don t", "don t do it"];
 
+    // Without "tamam" and "okay": people say them all the time without meaning the question.
+    private static readonly string[] Approvals = ["evet", "evet yap", "evet izin ver", "izin ver", "izin veriyorum", "onayla", "onaylıyorum",
+        "yes", "yes do it", "yes please", "allow", "allow it", "approve", "go ahead", "yes go ahead"];
+
     /// <summary>Only when nothing else was said: "müziği durdur" is an instruction, not a stop.</summary>
     public static bool IsStop(string text) => Stops.Contains(Plain(text));
     public static bool IsRefusal(string text) => Refusals.Contains(Plain(text));
+
+    public static bool IsApproval(string text) => Approvals.Contains(Plain(text));
 
     /// <summary>A single word is more often a cough or somebody else than an instruction.</summary>
     public static bool IsInstruction(string text) => Plain(text).Contains(' ');

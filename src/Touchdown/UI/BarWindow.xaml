@@ -47,6 +47,14 @@
                 </Grid>
             </DockPanel>
 
+            <Border x:Name="SteerPanel" Background="#0AFFFFFF" CornerRadius="10" Margin="29,8,12,2" Padding="8,5" Visibility="Collapsed">
+                <Grid>
+                    <TextBox x:Name="Steer" Background="Transparent" BorderThickness="0" Foreground="{StaticResource Ink}" CaretBrush="{StaticResource Amber}"
+                             PreviewMouseLeftButtonDown="OnSteerClick" PreviewKeyDown="OnSteerKey" TextChanged="OnSteerChanged"/>
+                    <TextBlock x:Name="SteerHint" Foreground="{StaticResource Quiet}" IsHitTestVisible="False" Margin="3,0,0,0"/>
+                </Grid>
+            </Border>
+
             <StackPanel x:Name="StepsPanel" Margin="32,8,12,3" ClipToBounds="True" Visibility="Collapsed">
                 <StackPanel x:Name="Steps"/>
                 <TextBlock x:Name="HeardText" Foreground="{StaticResource Amber}" Margin="0,5,0,0" TextWrapping="Wrap" Visibility="Collapsed"/>

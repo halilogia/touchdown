@@ -17,9 +17,11 @@ public interface IUserSurface
 }
 
 /// <summary>The main screen of this PC: looks, waits and acts on it.</summary>
-public sealed class WindowsDesktop(IUserSurface user) : IDesktop
+public sealed class WindowsDesktop(IUserSurface user, ActionSpeed speed = ActionSpeed.Balanced) : IDesktop
 {
     private const int PictureWidth = 1280;
+    private const int LongestHold = 5000; // milliseconds a key or button may stay down
+    private readonly Pace _pace = Pace.Of(speed);
     private static readonly ImageCodecInfo Jpeg = ImageCodecInfo.GetImageEncoders().First(c => c.FormatID == ImageFormat.Jpeg.Guid);
 
     /// <summary>The screen as the model last saw it, the starting point for waiting.</summary>
@@ -61,7 +63,7 @@ public sealed class WindowsDesktop(IUserSurface user) : IDesktop
 
     public bool TargetsChanged(IReadOnlyList<AgentAction> actions, ScreenView view)
     {
-        foreach (var a in actions.Where(a => a.Op is "click" or "double_click" or "right_click" or "drag"))
+        foreach (var a in actions.Where(a => a.IsClick || a.Op == "drag"))
         {
             var element = view.Elements.FirstOrDefault(e => e.Id == a.Id);
             double x = element?.X ?? a.X, y = element?.Y ?? a.Y;
@@ -107,6 +109,8 @@ public sealed class WindowsDesktop(IUserSurface user) : IDesktop
 
         if ((action.Op is "type" or "key") && SafetyRules.IsTerminal(Native.ProcessName(Native.GetForegroundWindow())))
             return new(false, "typing into a terminal is not allowed");
+        if ((action.Op is "type" or "key") && SafetyRules.IsPasswordManager(Native.ProcessName(Native.GetForegroundWindow())))
+            return PasswordManager;
         if ((action.Op is "type" or "key") && Native.IsOwnWindow(Native.GetForegroundWindow()))
             return new(false, "no program is in front; click the window you want to type into first");
 
@@ -124,17 +128,18 @@ public sealed class WindowsDesktop(IUserSurface user) : IDesktop
             else (x, y) = (element.X, element.Y);
         }
         bool Outside(double px, double py) => px < 0 || py < 0 || px > view.Width || py > view.Height;
-        if (Outside(x, y) || (action.Op is "arrow" or "box" && Outside(x2, y2))) return new(false, "the point is outside the screenshot");
+        if (Outside(x, y) || (action.Op is "arrow" or "box" or "circle" && Outside(x2, y2))) return new(false, "the point is outside the screenshot");
         var text = (action.Text ?? "").Trim();
         if (text.Length == 0 && action.Op == "bubble") return new(false, "text is empty");
         double back = (double)Bounds.Width / view.Width;
         // New drawings replace those of an earlier turn. Otherwise they stay for their reading time, also while the work goes on.
         if (_drawnOn != view) user.ClearDrawings();
         _drawnOn = view;
-        user.Draw(new Drawing(action.Op, x * back, y * back, x2 * back, y2 * back, text.Length > 600 ? text[..600] + "…" : text));
+        user.Draw(new Drawing(action.Op, x * back, y * back, x2 * back, y2 * back, text.Length > 600 ? text[..600] + "…" : text, action.Color));
         return new(true, "");
     }
 
+    private static ActionResult PasswordManager => new(false, "this is a password manager; only the user works there");
     private static ActionResult Refused => new(false, "the user refused this step; do not try it again");
 
     private async Task<ActionResult> KeyboardAsync(AgentAction action, CancellationToken ct)
@@ -149,7 +154,7 @@ public sealed class WindowsDesktop(IUserSurface user) : IDesktop
             bool sends = text.Contains('\n') && SafetyRules.SendsOnEnter(focused?.Name);
             if ((action.Risky || sends) && !await user.AskAsync(T("Şu metin yazılsın mı?", "Type this text?") + $"\n{text}", ct)) return Refused;
             if (action.Amount > 0) await InputSender.PlayAsync(text, Math.Clamp(action.Amount, 30, 2000), ct);
-            else await InputSender.TypeAsync(text, ct);
+            else await InputSender.TypeAsync(text, _pace, ct);
             return new(true, "");
         }
 
@@ -158,8 +163,9 @@ public sealed class WindowsDesktop(IUserSurface user) : IDesktop
         bool enterSends = keys.Contains((ushort)0x0D) && SafetyRules.SendsOnEnter(focused?.Name);
         bool deletesFile = keys.Contains((ushort)0x2E) && Native.ProcessName(Native.GetForegroundWindow()).Equals("explorer", StringComparison.OrdinalIgnoreCase);
         if ((action.Risky || enterSends || deletesFile) && !await user.AskAsync(T($"\"{text}\" tuşuna basılsın mı?\nAlan: {focused?.Name}", $"Press \"{text}\"?\nField: {focused?.Name}"), ct)) return Refused;
-        InputSender.Press(keys);
-        await Task.Delay(120, ct);
+        if (action.Amount > 0) await InputSender.HoldAsync(keys, () => Task.Delay(Math.Min(action.Amount, LongestHold), ct));
+        else InputSender.Press(keys);
+        await Task.Delay(_pace.Of(120), ct);
         return new(true, "");
     }
 
@@ -177,11 +183,17 @@ public sealed class WindowsDesktop(IUserSurface user) : IDesktop
 
         double back = (double)Bounds.Width / view.Width;
         int px = (int)(x * back), py = (int)(y * back);
-        if (action.Op is "click" or "double_click" or "right_click" or "drag")
+        ushort[] held = [];
+        if (action.IsClick || action.Op == "drag")
         {
+            // Models sometimes write the name of the button here, so anything but Shift, Ctrl and Alt is ignored.
+            if (InputSender.ParseKeys(action.Text ?? "") is { } keys && keys.All(k => k is 0x10 or 0x11 or 0x12)) held = keys;
             string? name;
             using (user.StepAside())
+            {
+                if (SafetyRules.IsPasswordManager(Native.ProcessName(Native.WindowFromPoint(new() { X = Bounds.X + px, Y = Bounds.Y + py })))) return PasswordManager;
                 name = await ElementReader.NameAtAsync(px, py, ct) is { Length: > 0 } found ? found : listed;
+            }
             bool risky = action.Risky || (action.Op != "right_click" && (SafetyRules.IsRiskyButton(name) || SafetyRules.IsRiskyButton(listed)));
             if (risky && !await user.AskAsync((string.IsNullOrEmpty(name) ? T("Adı okunamayan bu düğmeye tıklansın mı?", "Click this button without a readable name?") : T($"\"{name}\" düğmesine tıklansın mı?", $"Click \"{name}\"?")) + $"\n{T("Pencere", "Window")}: {view.Window}", ct)) return Refused;
         }
@@ -190,18 +202,18 @@ public sealed class WindowsDesktop(IUserSurface user) : IDesktop
         using var aside = user.StepAside();
         switch (action.Op)
         {
-            case "click": await InputSender.ClickAsync(px, py, false, 1, ct); break;
-            case "double_click": await InputSender.ClickAsync(px, py, false, 2, ct); break;
-            case "right_click": await InputSender.ClickAsync(px, py, true, 1, ct); break;
-            case "move": InputSender.Move(px, py); break;
+            case "click" or "double_click" or "right_click" or "middle_click":
+                await InputSender.HoldAsync(held, () => InputSender.ClickAsync(px, py, action.Op, Math.Clamp(action.Amount, 0, LongestHold), _pace, ct));
+                break;
+            case "move": await InputSender.GlideAsync(px, py, _pace, ct); break;
             case "scroll": await InputSender.ScrollAsync(px, py, action.Amount, ct); break;
             case "drag":
                 if (action.X2 < 0 || action.Y2 < 0 || action.X2 >= view.Width || action.Y2 >= view.Height) return new(false, "the drag ends outside the screenshot");
-                await InputSender.DragAsync(px, py, (int)(action.X2 * back), (int)(action.Y2 * back), ct);
+                await InputSender.HoldAsync(held, () => InputSender.DragAsync(px, py, (int)(action.X2 * back), (int)(action.Y2 * back), _pace, ct));
                 break;
             default: return new(false, $"unknown op {action.Op}");
         }
-        await Task.Delay(120, ct);
+        await Task.Delay(_pace.Of(120), ct);
         return new(true, "");
     }
 
