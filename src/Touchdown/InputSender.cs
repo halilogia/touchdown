@@ -172,14 +172,16 @@ internal static class InputSender
             }
             return;
         }
-        int wordGap = pace.LetterMs <= 1 ? 1 : 2;
-        int spaceGap = pace.LetterMs <= 1 ? 4 : 8;
+        var (wordGap, spaceGap) = BatchGaps(pace);
         foreach (var (inputs, isSpace) in BuildWordBatches(normalized))
         {
             Send(inputs);
             await Task.Delay(isSpace ? spaceGap : wordGap, ct);
         }
     }
+
+    internal static (int WordGapMs, int SpaceGapMs) BatchGaps(Pace pace) =>
+        pace.LetterMs <= 1 ? (10, 18) : (15, 25);
 
     /// <summary>Groups non-space characters into atomic word batches and keeps spaces/newlines separate so browser keyup handlers see every word cleanly.</summary>
     internal static List<(Native.Input[] Inputs, bool IsSpace)> BuildWordBatches(string text)

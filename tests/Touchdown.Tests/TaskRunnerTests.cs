@@ -485,6 +485,13 @@ public class TaskRunnerTests
     }
 
     [Test]
+    public void WordBatchGaps_LeaveRoomForBrowserCommitAndSpaceReset()
+    {
+        Assert.That(InputSender.BatchGaps(Pace.Balanced), Is.EqualTo((15, 25)));
+        Assert.That(InputSender.BatchGaps(Pace.Of(ActionSpeed.Fast)), Is.EqualTo((10, 18)));
+    }
+
+    [Test]
     public async Task ClipboardPaste_SetsNormalizedTextDuringPaste_AndRestoresPrevious()
     {
         var before = ClipboardPaste.ReadUnicodeText();
