@@ -1,3 +1,3 @@
-Unpack the zip and start `Touchdown.exe`. You need 64-bit Windows 10 (2004 or later) or 11 and an [OpenRouter](https://openrouter.ai) key; nothing else has to be installed. The program is not signed, so Windows may warn about an unknown publisher.
+Run `Touchdown-win-Setup.exe` to install Touchdown with automatic updates (or unpack `Touchdown-win-Portable.zip` for portable use). You need 64-bit Windows 10 (2004 or later) or 11 and an [OpenRouter](https://openrouter.ai) key; nothing else has to be installed. The program is not signed, so Windows may warn about an unknown publisher.
 
-Zip dosyasını aç ve `Touchdown.exe` dosyasını başlat. 64 bit Windows 10 (2004 ve sonrası) veya 11 ve bir OpenRouter anahtarı yeter, başka kurulum gerekmez. Program imzalı olmadığı için Windows bilinmeyen yayıncı uyarısı verebilir.
+Otomatik güncellemeli kurulum için `Touchdown-win-Setup.exe` dosyasını çalıştır (taşınabilir kullanım için `Touchdown-win-Portable.zip` de bulunur). 64 bit Windows 10 (2004 ve sonrası) veya 11 ve bir OpenRouter anahtarı yeter, başka kurulum gerekmez. Program imzalı olmadığı için Windows bilinmeyen yayıncı uyarısı verebilir.

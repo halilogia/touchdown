@@ -227,6 +227,20 @@ public class BarWindowTests
     }
 
     [Test]
+    public void UpdateBanner_AppearsWhenUpdateIsFound_AndCanBeDismissed()
+    {
+        var panel = Part<DockPanel>("UpdatePanel");
+        Assert.That(panel.Visibility, Is.EqualTo(Visibility.Collapsed));
+        _bar.ShowUpdateAvailable(new AppUpdater.UpdateAvailable("0.99.0", true));
+        Assert.That(panel.Visibility, Is.EqualTo(Visibility.Visible));
+        Assert.That(Part<TextBlock>("UpdateText").Text, Does.Contain("v0.99.0"));
+        SetLanguage(Texts.English);
+        Assert.That(Part<TextBlock>("UpdateText").Text, Is.EqualTo("Update available: v0.99.0"));
+        Part<Button>("DismissUpdateButton").RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+        Assert.That(panel.Visibility, Is.EqualTo(Visibility.Collapsed));
+    }
+
+    [Test]
     public void Settings_OpenInBothLanguages_AndMarkTheChosenModel()
     {
         foreach (var language in new[] { Texts.English, Texts.Turkish })

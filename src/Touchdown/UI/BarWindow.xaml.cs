@@ -17,6 +17,7 @@ public partial class BarWindow : Window, IUserSurface
     private static readonly HttpClient Http = new() { Timeout = Timeout.InfiniteTimeSpan };
 
     private readonly DispatcherTimer _tick = new() { Interval = TimeSpan.FromMilliseconds(300) };
+    private readonly DispatcherTimer _updateTimer = new() { Interval = TimeSpan.FromHours(6) };
     private readonly PointerRing _ring = new();
     private readonly DrawingLayer _drawings = new();
     private readonly Stopwatch _clock = new();
@@ -26,6 +27,9 @@ public partial class BarWindow : Window, IUserSurface
     private TaskCompletionSource<bool>? _question;
     private Progress _progress = new(Phase.Thinking, 0, 0);
     private bool _closeWhenStopped, _working, _settingsOpen, _sessionActive, _micMuted, _closing;
+    private bool _checkingUpdate, _installingUpdate, _updateDismissed;
+    private TrayIcon? _tray;
+    private AppUpdater.UpdateAvailable? _availableUpdate;
     private readonly VoiceInput _voice = new();
     private Listening? _listening;
     private TaskRunner? _runner;
@@ -67,8 +71,9 @@ public partial class BarWindow : Window, IUserSurface
                 _ = CloseAfterFollowingAsync();
             }
         };
-        Closed += (_, _) => { _ring.Close(); _drawings.Close(); _voice.Dispose(); };
+        Closed += (_, _) => { _updateTimer.Stop(); _tray?.Dispose(); _ring.Close(); _drawings.Close(); _voice.Dispose(); };
         _tick.Tick += (_, _) => Tick();
+        _updateTimer.Tick += (_, _) => _ = CheckForUpdatesAsync(manual: false);
     }
 
     internal void ShowTexts()
@@ -77,6 +82,7 @@ public partial class BarWindow : Window, IUserSurface
         SettingsItem.Header = T("Ayarlar", "Settings");
         MinimizeItem.Header = T("Küçült", "Minimize");
         CloseItem.Header = T("Kapat", "Close");
+        ShowUpdateTexts();
         SpeechButton.Content = Speech.Language.ToUpperInvariant();
         Label(SpeechButton, Speech == SpeechModel.Turkish ? T("Türkçe dinliyorum; İngilizce için tıkla", "I listen in Turkish; click for English") : T("İngilizce dinliyorum; Türkçe için tıkla", "I listen in English; click for Turkish"));
         System.Windows.Automation.AutomationProperties.SetName(Goal, T("Yapılacak iş", "Task"));
@@ -134,6 +140,18 @@ public partial class BarWindow : Window, IUserSurface
         _ = new UserInput(ClearDrawings, () => Dispatcher.BeginInvoke(() => _running?.Cancel()), () => Dispatcher.BeginInvoke(OnUserTouch), ApproveByKey);
         _ring.Show();
         _tick.Start();
+        if (System.Windows.Application.Current is not null)
+        {
+            _tray = new TrayIcon(
+                () => Dispatcher.BeginInvoke(Open),
+                () => Dispatcher.BeginInvoke(ToggleVisible),
+                () => Dispatcher.BeginInvoke(() => OnUpdateMenu(this, new RoutedEventArgs())),
+                () => Dispatcher.BeginInvoke(() => { if (!_working) OnSettings(this, new RoutedEventArgs()); }),
+                () => Dispatcher.BeginInvoke(Close));
+            _tray.UpdateTexts(_availableUpdate?.Version);
+            _updateTimer.Start();
+            _ = CheckUpdatesSoonAsync();
+        }
     }
 
     private IntPtr OnMessage(IntPtr window, int message, IntPtr wParam, IntPtr lParam, ref bool handled)
@@ -168,10 +186,17 @@ public partial class BarWindow : Window, IUserSurface
 
     public void Open()
     {
+        if (!IsVisible) Show();
         WindowState = WindowState.Normal;
         if (_running is not null) return;
         Activate();
         Goal.Focus();
+    }
+
+    private void ToggleVisible()
+    {
+        if (!IsVisible || WindowState == WindowState.Minimized) Open();
+        else WindowState = WindowState.Minimized;
     }
 
     private void Tick()
@@ -521,12 +546,14 @@ public partial class BarWindow : Window, IUserSurface
         Goal.Visibility = StartButton.Visibility = working ? Visibility.Collapsed : Visibility.Visible;
         SteerPanel.Visibility = WorkText.Visibility = StopButton.Visibility = working ? Visibility.Visible : Visibility.Collapsed;
         SettingsItem.IsEnabled = !working;
+        _tray?.SetWorking(working);
         TitleText.Text = string.Join(' ', goal.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
         TitleText.ToolTip = goal;
         if (working) { Steps.Children.Clear(); ShowFacts(); }
         Motion.Reveal(StatusPanel, false);
         Motion.Reveal(QuestionPanel, false);
         Motion.Reveal(StepsPanel, false);
+        UpdatePanel.Visibility = !working && _availableUpdate is not null && !_updateDismissed ? Visibility.Visible : Visibility.Collapsed;
         ShowButtons();
         ShowFollowing();
         if (!working) ShowHeard("");
@@ -592,6 +619,100 @@ public partial class BarWindow : Window, IUserSurface
     public void ClearDrawings() => Dispatcher.BeginInvoke(_drawings.Clear);
 
     private sealed class Back(Action undo) : IDisposable { public void Dispose() => undo(); }
+
+    // ---- updates ----
+
+    private async Task CheckUpdatesSoonAsync()
+    {
+        await Task.Delay(5000);
+        if (!_closing) await CheckForUpdatesAsync(manual: false);
+    }
+
+    private void ShowUpdateTexts()
+    {
+        var ver = _availableUpdate?.Version;
+        UpdateItem.Header = ver is not null ? T($"Güncelle (v{ver})", $"Update (v{ver})") : T("Güncelleme denetle", "Check for updates");
+        if (ver is not null)
+            UpdateText.Text = T($"Yeni sürüm hazır: v{ver}", $"Update available: v{ver}");
+        if (!_installingUpdate)
+            InstallUpdateButton.Content = T("Güncelle", "Update");
+        DismissUpdateButton.Content = T("Sonra", "Later");
+        _tray?.UpdateTexts(ver);
+    }
+
+    internal void ShowUpdateAvailable(AppUpdater.UpdateAvailable update)
+    {
+        _availableUpdate = update;
+        _updateDismissed = false;
+        ShowUpdateTexts();
+        if (!_working) UpdatePanel.Visibility = Visibility.Visible;
+    }
+
+    private async Task CheckForUpdatesAsync(bool manual)
+    {
+        if (_checkingUpdate || _installingUpdate || _closing) return;
+        _checkingUpdate = true;
+        try
+        {
+            var found = await AppUpdater.CheckAsync(Http, CancellationToken.None);
+            if (_closing) return;
+            if (found is not null) ShowUpdateAvailable(found);
+            else if (manual) ShowStatus(T($"Güncel sürümü kullanıyorsun (v{AppUpdater.CurrentVersion}).", $"You are on the latest version (v{AppUpdater.CurrentVersion})."), "");
+        }
+        catch (Exception error) when (!manual)
+        {
+            _ = error; // Automatic background checks stay quiet when offline.
+        }
+        catch (Exception error)
+        {
+            ShowStatus(T("Güncelleme denetlenemedi: ", "Could not check for updates: ") + error.Message, "");
+        }
+        finally { _checkingUpdate = false; }
+    }
+
+    private void OnUpdateMenu(object sender, RoutedEventArgs e)
+    {
+        if (_availableUpdate is not null)
+        {
+            Open();
+            if (!_working) ShowUpdateAvailable(_availableUpdate);
+            return;
+        }
+        Open();
+        _ = CheckForUpdatesAsync(manual: true);
+    }
+
+    private async void OnInstallUpdate(object sender, RoutedEventArgs e)
+    {
+        if (_availableUpdate is not { } update || _installingUpdate || _working) return;
+        _installingUpdate = true;
+        InstallUpdateButton.IsEnabled = DismissUpdateButton.IsEnabled = false;
+        InstallUpdateButton.Content = T("İndiriliyor…", "Downloading…");
+        try
+        {
+            bool restart = await AppUpdater.InstallAndRestartAsync(update,
+                p => Dispatcher.BeginInvoke(() => InstallUpdateButton.Content = T($"İndiriliyor… %{p}", $"Downloading… {p}%")),
+                CancellationToken.None);
+            if (restart) { Close(); return; }
+            UpdatePanel.Visibility = Visibility.Collapsed;
+        }
+        catch (Exception error)
+        {
+            ShowStatus(T("Güncelleme indirilemedi: ", "Could not download update: ") + error.Message, "");
+        }
+        finally
+        {
+            _installingUpdate = false;
+            InstallUpdateButton.IsEnabled = DismissUpdateButton.IsEnabled = true;
+            ShowUpdateTexts();
+        }
+    }
+
+    private void OnDismissUpdate(object sender, RoutedEventArgs e)
+    {
+        _updateDismissed = true;
+        UpdatePanel.Visibility = Visibility.Collapsed;
+    }
 
     // ---- settings ----
 

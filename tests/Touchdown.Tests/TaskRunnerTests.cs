@@ -482,6 +482,17 @@ public class TaskRunnerTests
     }
 
     [Test]
+    public void AppUpdater_ParsesAndComparesVersions()
+    {
+        Assert.That(AppUpdater.ParseVersion("v0.11.23"), Is.EqualTo(new Version(0, 11, 23)));
+        Assert.That(AppUpdater.ParseVersion("0.11.23+abc123"), Is.EqualTo(new Version(0, 11, 23)));
+        Assert.That(AppUpdater.ParseVersion("not-a-version"), Is.Null);
+        Assert.That(AppUpdater.IsNewer(new Version(0, 11, 22), new Version(0, 11, 23)), Is.True);
+        Assert.That(AppUpdater.IsNewer(new Version(0, 11, 23), new Version(0, 11, 23)), Is.False);
+        Assert.That(AppUpdater.IsNewer(new Version(0, 11, 24), new Version(0, 11, 23)), Is.False);
+    }
+
+    [Test]
     public async Task ScreenWatch_ReturnsOnlyAfterAChangeComesToRest()
     {
         var size = ScreenWatch.GridWidth * ScreenWatch.GridHeight;

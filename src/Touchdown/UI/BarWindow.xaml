@@ -20,6 +20,7 @@
                     <Button.ContextMenu>
                         <ContextMenu Placement="Bottom">
                             <MenuItem x:Name="SettingsItem" Click="OnSettings"/>
+                            <MenuItem x:Name="UpdateItem" Click="OnUpdateMenu"/>
                             <MenuItem x:Name="MinimizeItem" Click="OnMinimize"/>
                             <MenuItem x:Name="CloseItem" Click="OnClose"/>
                         </ContextMenu>
@@ -66,6 +67,12 @@
                 </ScrollViewer>
                 <TextBlock x:Name="Note" Foreground="{StaticResource Quiet}" FontSize="12" Margin="0,5,0,0" TextWrapping="Wrap"/>
             </StackPanel>
+
+            <DockPanel x:Name="UpdatePanel" Margin="32,8,12,3" Visibility="Collapsed">
+                <Button x:Name="DismissUpdateButton" DockPanel.Dock="Right" Margin="8,0,0,0" Click="OnDismissUpdate"/>
+                <Button x:Name="InstallUpdateButton" DockPanel.Dock="Right" Style="{StaticResource Main}" Margin="12,0,0,0" Click="OnInstallUpdate"/>
+                <TextBlock x:Name="UpdateText" Foreground="{StaticResource Amber}" VerticalAlignment="Center" TextWrapping="Wrap"/>
+            </DockPanel>
 
             <StackPanel x:Name="QuestionPanel" Margin="32,10,12,5" ClipToBounds="True" Visibility="Collapsed">
                 <ScrollViewer MaxHeight="180" VerticalScrollBarVisibility="Auto">

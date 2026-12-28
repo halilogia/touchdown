@@ -5,6 +5,7 @@ https://github.com/k2-fsa/sherpa-onnx
 
 ONNX Runtime, Copyright (c) Microsoft Corporation - MIT License - https://github.com/microsoft/onnxruntime
 NAudio, Copyright 2020 Mark Heath - MIT License - https://github.com/naudio/NAudio
+Velopack, Copyright (c) Caelan Sayler and contributors - MIT License - https://github.com/velopack/velopack
 .NET, Copyright (c) .NET Foundation and Contributors - MIT License - https://github.com/dotnet/runtime
 
 ================ MIT License ================
