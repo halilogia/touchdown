@@ -302,4 +302,22 @@ public class BarWindowTests
             window.Close();
         }
     }
+
+    [Test]
+    public void SetupWindow_OpensInBothLanguages_AndStepsCleanly()
+    {
+        using var http = new System.Net.Http.HttpClient();
+        foreach (var language in new[] { Texts.Turkish, Texts.English })
+        {
+            Texts.Language = language;
+            var wizard = new SetupWindow(new AppSettings(), http) { ShowActivated = false };
+            wizard.Show();
+            Pump(60);
+            Assert.That(((StackPanel)wizard.FindName("Step1Panel")).Visibility, Is.EqualTo(Visibility.Visible));
+            ((Button)wizard.FindName("PrimaryButton")).RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+            Pump(60);
+            Assert.That(((StackPanel)wizard.FindName("Step2Panel")).Visibility, Is.EqualTo(Visibility.Visible));
+            wizard.Close();
+        }
+    }
 }

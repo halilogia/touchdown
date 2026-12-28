@@ -1,13 +1,18 @@
+using System.Collections.Concurrent;
+using System.Net;
+using System.Net.Http.Headers;
 using System.Security.Cryptography;
 
 namespace Touchdown.Speech;
 
 /// <summary>
-/// A speech model for one language. It is downloaded from its publisher on first use, never shipped with the
-/// program, and every file is checked against a known hash.
+/// A speech model for one language. It is downloaded from its publisher on first use (or during Setup),
+/// never shipped inside the executable, supports resuming interrupted downloads, and verifies every file's SHA-256.
 /// </summary>
 internal sealed record SpeechModel(string Language, string Credit, string FolderName, string Source, string Ending, (string Name, string Sha256)[] Files)
 {
+    private static readonly ConcurrentDictionary<string, SemaphoreSlim> Locks = new(StringComparer.OrdinalIgnoreCase);
+
     public static readonly SpeechModel Turkish = new(Texts.Turkish, "Powered by mihu", "turkish-stt-66m-v2",
         "https://huggingface.co/mihuai/turkish-stt-66m-v2/resolve/e93f4b6269d2b13329e0c031c9fdb6d1f2b29e7a/", ".int8.onnx",
         [
@@ -33,36 +38,89 @@ internal sealed record SpeechModel(string Language, string Credit, string Folder
     public string Folder => Path.Combine(KeyStore.Folder, "models", FolderName);
 
     // A file gets its final name only after its hash was checked, so existing files are complete.
-    public bool IsInstalled => Files.All(f => File.Exists(Path.Combine(Folder, f.Name)));
+    public bool IsInstalled => IsInstalledIn(Folder);
 
-    public async Task InstallAsync(HttpClient http, Action<double> megabytes, CancellationToken ct)
+    internal bool IsInstalledIn(string folder) => Files.All(f => File.Exists(Path.Combine(folder, f.Name)));
+
+    public Task InstallAsync(HttpClient http, Action<double> megabytes, CancellationToken ct) =>
+        InstallToAsync(Folder, http, megabytes, ct);
+
+    internal async Task InstallToAsync(string folder, HttpClient http, Action<double> megabytes, CancellationToken ct)
     {
-        Directory.CreateDirectory(Folder);
-        var buffer = new byte[1 << 17];
-        long total = 0;
-        foreach (var (name, sha256) in Files)
+        var gate = Locks.GetOrAdd(folder, _ => new SemaphoreSlim(1, 1));
+        await gate.WaitAsync(ct);
+        try
         {
-            var target = Path.Combine(Folder, name);
-            if (File.Exists(target)) continue;
-            var partial = target + ".part";
-            using (var response = await http.GetAsync(Source + name, HttpCompletionOption.ResponseHeadersRead, ct))
+            Directory.CreateDirectory(folder);
+            long doneBytes = 0;
+            foreach (var (name, _) in Files)
+            {
+                var target = Path.Combine(folder, name);
+                if (File.Exists(target)) doneBytes += new FileInfo(target).Length;
+            }
+            if (doneBytes > 0) megabytes(doneBytes / 1048576.0);
+
+            foreach (var (name, sha256) in Files)
+            {
+                var target = Path.Combine(folder, name);
+                if (File.Exists(target)) continue;
+                var partial = target + ".part";
+                long fileBytes = await DownloadFileAsync(http, Source + name, partial, target, name, sha256, doneBytes, megabytes, allowResume: true, ct);
+                doneBytes += fileBytes;
+            }
+        }
+        finally
+        {
+            gate.Release();
+        }
+    }
+
+    private static async Task<long> DownloadFileAsync(
+        HttpClient http, string url, string partial, string target, string name, string expectedSha256,
+        long priorBytes, Action<double> megabytes, bool allowResume, CancellationToken ct)
+    {
+        long existing = allowResume && File.Exists(partial) ? new FileInfo(partial).Length : 0;
+        using (var request = new HttpRequestMessage(HttpMethod.Get, url))
+        {
+            if (existing > 0) request.Headers.Range = new RangeHeaderValue(existing, null);
+            using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
+            if (response.StatusCode == HttpStatusCode.RequestedRangeNotSatisfiable && existing > 0)
+            {
+                // Existing partial file may already be complete; verify hash below.
+            }
+            else
             {
                 response.EnsureSuccessStatusCode();
+                bool append = response.StatusCode == HttpStatusCode.PartialContent && existing > 0;
+                if (!append) existing = 0;
+                long written = 0;
+                var buffer = new byte[1 << 17];
                 await using var from = await response.Content.ReadAsStreamAsync(ct);
-                await using var to = File.Create(partial);
-                using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+                await using var to = new FileStream(partial, append ? FileMode.Append : FileMode.Create, FileAccess.Write, FileShare.None, buffer.Length, useAsync: true);
+                if (existing > 0) megabytes((priorBytes + existing) / 1048576.0);
                 int read;
                 while ((read = await from.ReadAsync(buffer, ct)) > 0)
                 {
-                    hash.AppendData(buffer, 0, read);
                     await to.WriteAsync(buffer.AsMemory(0, read), ct);
-                    total += read;
-                    megabytes(total / 1048576.0);
+                    written += read;
+                    megabytes((priorBytes + existing + written) / 1048576.0);
                 }
-                if (!Convert.ToHexString(hash.GetHashAndReset()).Equals(sha256, StringComparison.OrdinalIgnoreCase))
-                    throw new InvalidDataException(T($"{name} beklenen dosya değil.", $"{name} is not the expected file."));
             }
-            File.Move(partial, target, true);
         }
+
+        string actualHash;
+        await using (var check = new FileStream(partial, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 17, useAsync: true))
+            actualHash = Convert.ToHexString(await SHA256.HashDataAsync(check, ct));
+
+        if (!actualHash.Equals(expectedSha256, StringComparison.OrdinalIgnoreCase))
+        {
+            try { File.Delete(partial); } catch (IOException) { }
+            if (allowResume && existing > 0)
+                return await DownloadFileAsync(http, url, partial, target, name, expectedSha256, priorBytes, megabytes, allowResume: false, ct);
+            throw new InvalidDataException(T($"{name} beklenen dosya değil.", $"{name} is not the expected file."));
+        }
+
+        File.Move(partial, target, true);
+        return new FileInfo(target).Length;
     }
 }

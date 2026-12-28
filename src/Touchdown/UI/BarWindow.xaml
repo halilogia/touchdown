@@ -20,6 +20,7 @@
                     <Button.ContextMenu>
                         <ContextMenu Placement="Bottom">
                             <MenuItem x:Name="SettingsItem" Click="OnSettings"/>
+                            <MenuItem x:Name="SetupItem" Click="OnSetupWizard"/>
                             <MenuItem x:Name="UpdateItem" Click="OnUpdateMenu"/>
                             <MenuItem x:Name="MinimizeItem" Click="OnMinimize"/>
                             <MenuItem x:Name="CloseItem" Click="OnClose"/>

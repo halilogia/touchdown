@@ -52,7 +52,14 @@ public partial class BarWindow : Window, IUserSurface
         Texts.Language = _settings.Language ?? SystemDefault;
         ShowTexts();
         SourceInitialized += (_, _) => Prepare();
-        Loaded += (_, _) => { Left = SystemParameters.WorkArea.Left + (SystemParameters.WorkArea.Width - ActualWidth) / 2; Top = SystemParameters.WorkArea.Top + 6; Goal.Focus(); };
+        Loaded += (_, _) =>
+        {
+            Left = SystemParameters.WorkArea.Left + (SystemParameters.WorkArea.Width - ActualWidth) / 2;
+            Top = SystemParameters.WorkArea.Top + 6;
+            Goal.Focus();
+            if (System.Windows.Application.Current is not null && !_settings.SetupDone && (KeyStore.Load() is null || !Speech.IsInstalled))
+                Dispatcher.BeginInvoke(DispatcherPriority.Loaded, OpenSetupWizard);
+        };
         Closing += (_, e) =>
         {
             _closing = true;
@@ -80,6 +87,7 @@ public partial class BarWindow : Window, IUserSurface
     {
         Label(MenuButton, T("Menü", "Menu"));
         SettingsItem.Header = T("Ayarlar", "Settings");
+        SetupItem.Header = T("Kurulum sihirbazı", "Setup wizard");
         MinimizeItem.Header = T("Küçült", "Minimize");
         CloseItem.Header = T("Kapat", "Close");
         ShowUpdateTexts();
@@ -590,7 +598,7 @@ public partial class BarWindow : Window, IUserSurface
         Goal.Visibility = StartButton.Visibility = working ? Visibility.Collapsed : Visibility.Visible;
         WorkText.Visibility = StopButton.Visibility = SteerButton.Visibility = working ? Visibility.Visible : Visibility.Collapsed;
         SteerPanel.Visibility = Visibility.Collapsed;
-        SettingsItem.IsEnabled = !working;
+        SettingsItem.IsEnabled = SetupItem.IsEnabled = !working;
         _tray?.SetWorking(working);
         TitleText.Text = string.Join(' ', goal.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
         TitleText.ToolTip = goal;
@@ -758,6 +766,38 @@ public partial class BarWindow : Window, IUserSurface
     {
         _updateDismissed = true;
         UpdatePanel.Visibility = Visibility.Collapsed;
+    }
+
+    private void OpenSetupWizard()
+    {
+        if (_settingsOpen || _working) return;
+        _settingsOpen = true;
+        bool wasFollowing = _following is not null;
+        if (wasFollowing) SetFollowing(false);
+        Motion.Reveal(StatusPanel, false);
+        var window = new SetupWindow(_settings, Http) { Owner = this };
+        bool completed = window.ShowDialog() == true;
+        _settingsOpen = false;
+        if (completed)
+        {
+            _settings = window.Result;
+            Texts.Language = _settings.Language!;
+            ShowTexts();
+            PrepareSpeech();
+        }
+        else if (!_settings.SetupDone)
+        {
+            _settings = _settings with { SetupDone = true };
+            try { _settings.Save(); } catch (Exception) { }
+        }
+        if (wasFollowing && !_micMuted && Speech.IsInstalled) SetFollowing(true);
+        Goal.Focus();
+    }
+
+    private void OnSetupWizard(object sender, RoutedEventArgs e)
+    {
+        _listening?.Cancel.Cancel();
+        OpenSetupWizard();
     }
 
     // ---- settings ----

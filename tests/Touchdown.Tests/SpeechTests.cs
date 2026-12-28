@@ -128,4 +128,71 @@ public class SpeechTests
             Assert.That(text, Is.Not.Empty);
         }
     }
+
+    private sealed class FakeRangeHandler(byte[] payload) : HttpMessageHandler
+    {
+        public List<long?> RequestedRanges { get; } = [];
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            long? from = request.Headers.Range?.Ranges.FirstOrDefault()?.From;
+            RequestedRanges.Add(from);
+            if (from is long start && start > 0 && start < payload.Length)
+            {
+                var slice = payload[(int)start..];
+                var resp = new HttpResponseMessage(System.Net.HttpStatusCode.PartialContent) { Content = new ByteArrayContent(slice) };
+                return Task.FromResult(resp);
+            }
+            return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new ByteArrayContent(payload) });
+        }
+    }
+
+    [Test]
+    public async Task InstallToAsync_ResumesPartialFile_AndVerifiesSha256()
+    {
+        var payload = Enumerable.Range(0, 4096).Select(i => (byte)(i % 251)).ToArray();
+        var sha = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(payload)).ToLowerInvariant();
+        var dir = Path.Combine(Path.GetTempPath(), "touchdown-stt-test-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            var partPath = Path.Combine(dir, "model.onnx.part");
+            await File.WriteAllBytesAsync(partPath, payload[..3000]);
+            var model = new SpeechModel("tr", "test", "test", "https://example.test/", ".onnx", [("model.onnx", sha)]);
+            var handler = new FakeRangeHandler(payload);
+            using var http = new HttpClient(handler);
+
+            await model.InstallToAsync(dir, http, _ => { }, CancellationToken.None);
+
+            Assert.That(handler.RequestedRanges, Is.EqualTo(new long?[] { 3000 }));
+            Assert.That(model.IsInstalledIn(dir), Is.True);
+            Assert.That(File.Exists(partPath), Is.False);
+            Assert.That(await File.ReadAllBytesAsync(Path.Combine(dir, "model.onnx")), Is.EqualTo(payload));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Test]
+    public async Task InstallToAsync_RetriesFresh_WhenPartialFileIsCorrupted()
+    {
+        var payload = Enumerable.Range(0, 2048).Select(i => (byte)(i % 199)).ToArray();
+        var sha = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(payload)).ToLowerInvariant();
+        var dir = Path.Combine(Path.GetTempPath(), "touchdown-stt-test-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            var partPath = Path.Combine(dir, "model.onnx.part");
+            await File.WriteAllBytesAsync(partPath, new byte[1000]); // wrong bytes
+            var model = new SpeechModel("tr", "test", "test", "https://example.test/", ".onnx", [("model.onnx", sha)]);
+            var handler = new FakeRangeHandler(payload);
+            using var http = new HttpClient(handler);
+
+            await model.InstallToAsync(dir, http, _ => { }, CancellationToken.None);
+
+            Assert.That(handler.RequestedRanges, Is.EqualTo(new long?[] { 1000, null }));
+            Assert.That(model.IsInstalledIn(dir), Is.True);
+            Assert.That(await File.ReadAllBytesAsync(Path.Combine(dir, "model.onnx")), Is.EqualTo(payload));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
 }
