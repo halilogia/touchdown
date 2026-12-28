@@ -11,7 +11,6 @@ internal static class ClipboardPaste
 {
     private const uint CfText = 1, CfDib = 8, CfUnicodeText = 13, CfHDrop = 15, GmemMoveable = 0x0002;
     private const long MaxBackupBytes = 32 * 1024 * 1024;
-    private static readonly string[] StartSearchProcesses = ["StartMenuExperienceHost", "SearchHost", "ShellExperienceHost"];
 
     private static readonly uint FormatExcludeMonitor = RegisterClipboardFormat("ExcludeClipboardContentFromMonitorProcessing");
     private static readonly uint FormatNoHistory = RegisterClipboardFormat("CanIncludeInClipboardHistory");
@@ -34,15 +33,11 @@ internal static class ClipboardPaste
     [DllImport("kernel32.dll", SetLastError = true)] private static extern UIntPtr GlobalSize(IntPtr memory);
     [DllImport("kernel32.dll", SetLastError = true)] private static extern IntPtr GlobalFree(IntPtr memory);
 
-    /// <summary>True when clipboard paste is better than key-by-key typing for this text and target program.</summary>
+    /// <summary>True for Windows 11 Notepad (WinUI 3 RichEdit drops Unicode keystrokes) or multi-line text blocks.</summary>
     public static bool ShouldPaste(string text, string processName)
     {
         if (string.IsNullOrEmpty(text)) return false;
-        if (text.Length == 1 && text[0] is >= ' ' and <= '~') return false;
-        if (StartSearchProcesses.Any(p => p.Equals(processName, StringComparison.OrdinalIgnoreCase)) &&
-            !text.Contains('\n') && !text.Contains('\r') && text.Length <= 40)
-            return false;
-        return true;
+        return processName.Equals("Notepad", StringComparison.OrdinalIgnoreCase) || text.Contains('\n') || text.Contains('\r');
     }
 
     internal static string NormalizeForClipboard(string text) =>

@@ -29,6 +29,14 @@ internal static class ElementReader
         return e is null ? ("", false) : (e.Current.Name ?? "", e.Current.IsPassword);
     }, 500, ct);
 
+    public static Task<string?> FocusedValueAsync(CancellationToken ct) => Limited<string>(() =>
+    {
+        var e = AutomationElement.FocusedElement;
+        return e is not null && e.TryGetCurrentPattern(ValuePattern.Pattern, out var pattern)
+            ? ((ValuePattern)pattern).Current.Value ?? ""
+            : null!;
+    }, 150, ct);
+
     private static List<ScreenElement> Read(IntPtr window, int width, int height, double scale)
     {
         var request = new CacheRequest();

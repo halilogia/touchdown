@@ -432,14 +432,13 @@ public class TaskRunnerTests
         Assert.That(InputSender.ParseKeys("nonsense"), Is.Null);
     }
 
-    [TestCase("a", "Notepad", false)]
-    [TestCase("ğ", "Notepad", true)]
-    [TestCase("—", "Notepad", true)]
+    [TestCase("a", "Notepad", true)]
     [TestCase("YENİ ARAŞTIRMA — İki eklemli", "Notepad", true)]
+    [TestCase("satır 1\nsatır 2", "chrome", true)]
+    [TestCase("gibi açmak atmak onlar ", "chrome", false)]
     [TestCase("notepad", "StartMenuExperienceHost", false)]
-    [TestCase("notepad", "SearchHost", false)]
     [TestCase("line1\nline2", "SearchHost", true)]
-    public void ClipboardPaste_PolicyChoosesPasteForTextAndKeysForSingleAsciiOrStartSearch(string text, string process, bool paste) =>
+    public void ClipboardPaste_PolicyChoosesPasteForNotepadAndMultiline_AndKeysForSingleLineBrowser(string text, string process, bool paste) =>
         Assert.That(ClipboardPaste.ShouldPaste(text, process), Is.EqualTo(paste));
 
     [Test]
@@ -447,13 +446,18 @@ public class TaskRunnerTests
         Assert.That(ClipboardPaste.NormalizeForClipboard("\n\nA\r\nB\rC"), Is.EqualTo("\r\n\r\nA\r\nB\r\nC"));
 
     [Test]
-    public void UnicodeInputs_PairDownAndUpAtomically_IncludingSurrogates()
+    public void UnicodeInputs_PairDownAndUpAtomically_IncludingSpaceAndSurrogates()
     {
         int i = 0;
         var turkish = InputSender.BuildUnicodeInputs("ğ", ref i);
         Assert.That(turkish, Has.Length.EqualTo(2));
         Assert.That(turkish[0].u.key.wScan, Is.EqualTo((ushort)'ğ'));
         Assert.That(turkish[1].u.key.dwFlags & 2u, Is.EqualTo(2u));
+
+        i = 0;
+        var space = InputSender.BuildUnicodeInputs(" ", ref i);
+        Assert.That(space, Has.Length.EqualTo(2));
+        Assert.That(space[0].u.key.wVk, Is.EqualTo((ushort)0x20));
 
         i = 0;
         var newline = InputSender.BuildUnicodeInputs("\n", ref i);
@@ -464,6 +468,20 @@ public class TaskRunnerTests
         var emoji = InputSender.BuildUnicodeInputs("🚀", ref i);
         Assert.That(emoji, Has.Length.EqualTo(4));
         Assert.That(i, Is.EqualTo(1));
+    }
+
+    [Test]
+    public void WordBatches_SeparateWordsAndSpacesAtomically()
+    {
+        var batches = InputSender.BuildWordBatches("gibi açmak ");
+        Assert.That(batches, Has.Count.EqualTo(4));
+        Assert.That(batches[0].IsSpace, Is.False);
+        Assert.That(batches[0].Inputs, Has.Length.EqualTo(8));
+        Assert.That(batches[1].IsSpace, Is.True);
+        Assert.That(batches[1].Inputs[0].u.key.wVk, Is.EqualTo((ushort)0x20));
+        Assert.That(batches[2].IsSpace, Is.False);
+        Assert.That(batches[2].Inputs, Has.Length.EqualTo(10));
+        Assert.That(batches[3].IsSpace, Is.True);
     }
 
     [Test]

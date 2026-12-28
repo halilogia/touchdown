@@ -157,7 +157,7 @@ public sealed class WindowsDesktop(IUserSurface user, ActionSpeed speed = Action
             if (action.Amount > 0) await InputSender.PlayAsync(text, Math.Clamp(action.Amount, 30, 2000), ct);
             else
             {
-                await InputSender.TypeAsync(text, _pace, ct, process);
+                await InputSender.TypeAsync(text, _pace, ct, process, ElementReader.FocusedValueAsync);
                 await Task.Delay(_pace.Of(40), ct);
             }
             return new(true, "");

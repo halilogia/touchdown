@@ -108,13 +108,19 @@ internal static class InputSender
         finally { foreach (var key in keys.Reverse()) Key(key, '\0', KeyUp); }
     }
 
-    /// <summary>Presses letters one by one as real keys at a pace, for instruments and games that ignore text typed at once. A space is a rest.</summary>
+    /// <summary>Presses letters one by one as real keys at a pace, for musical instruments and rhythm games. A space is a rest.</summary>
     public static async Task PlayAsync(string text, int intervalMs, CancellationToken ct)
     {
         foreach (var c in text)
         {
+            if (char.IsWhiteSpace(c)) { await Task.Delay(intervalMs, ct); continue; }
             var pressed = KeysFor(c, Native.VkKeyScan(c));
-            if (pressed.Length == 0) { await Task.Delay(intervalMs, ct); continue; }
+            if (pressed.Length == 0)
+            {
+                Send(MakeKey(0, c, Unicode), MakeKey(0, c, Unicode | KeyUp));
+                await Task.Delay(intervalMs, ct);
+                continue;
+            }
             foreach (var key in pressed) Key(key, '\0', 0);
             try { await Task.Delay(intervalMs * 2 / 3, ct); }
             finally { foreach (var key in pressed.Reverse()) Key(key, '\0', KeyUp); }
@@ -130,11 +136,17 @@ internal static class InputSender
         return (scan >> 8 & 1) != 0 ? [0x10, code] : [code];
     }
 
-    public static async Task TypeAsync(string text, Pace pace, CancellationToken ct, string processName = "")
+    public static async Task TypeAsync(string text, Pace pace, CancellationToken ct, string processName = "",
+        Func<CancellationToken, Task<string?>>? readFocusedValue = null)
     {
-        if (ClipboardPaste.ShouldPaste(text, processName) &&
-            await ClipboardPaste.TryPasteAsync(text, () => PasteShortcutAsync(ct), pace, ct))
-            return;
+        if (ClipboardPaste.ShouldPaste(text, processName))
+        {
+            string? before = readFocusedValue is not null ? await readFocusedValue(ct) : null;
+            if (await ClipboardPaste.TryPasteAsync(text, () => PasteShortcutAsync(ct), pace, ct))
+            {
+                if (before is null || await readFocusedValue!(ct) != before) return;
+            }
+        }
         await TypeByKeysAsync(text, pace, ct);
     }
 
@@ -146,22 +158,66 @@ internal static class InputSender
             await Task.Delay(15, CancellationToken.None);
         });
 
-    private static async Task TypeByKeysAsync(string text, Pace pace, CancellationToken ct)
+    private const int MaxBatchChars = 16;
+
+    internal static async Task TypeByKeysAsync(string text, Pace pace, CancellationToken ct)
     {
         var normalized = text.Replace("\r\n", "\n").Replace("\r", "\n");
-        int pause = Math.Max(pace.LetterMs, 10);
-        for (int i = 0; i < normalized.Length; i++)
+        if (pace.LetterMs >= 20)
         {
-            Send(BuildUnicodeInputs(normalized, ref i));
-            await Task.Delay(pause, ct);
+            for (int i = 0; i < normalized.Length; i++)
+            {
+                Send(BuildUnicodeInputs(normalized, ref i));
+                await Task.Delay(pace.LetterMs, ct);
+            }
+            return;
+        }
+        int wordGap = pace.LetterMs <= 1 ? 1 : 2;
+        int spaceGap = pace.LetterMs <= 1 ? 4 : 8;
+        foreach (var (inputs, isSpace) in BuildWordBatches(normalized))
+        {
+            Send(inputs);
+            await Task.Delay(isSpace ? spaceGap : wordGap, ct);
         }
     }
 
-    /// <summary>Builds an atomic down/up input pair for one character (or four inputs for a UTF-16 surrogate pair).</summary>
+    /// <summary>Groups non-space characters into atomic word batches and keeps spaces/newlines separate so browser keyup handlers see every word cleanly.</summary>
+    internal static List<(Native.Input[] Inputs, bool IsSpace)> BuildWordBatches(string text)
+    {
+        var normalized = text.Replace("\r\n", "\n").Replace("\r", "\n");
+        var batches = new List<(Native.Input[] Inputs, bool IsSpace)>();
+        var current = new List<Native.Input>();
+        int chars = 0;
+        void Flush()
+        {
+            if (current.Count == 0) return;
+            batches.Add(([.. current], false));
+            current.Clear();
+            chars = 0;
+        }
+
+        for (int i = 0; i < normalized.Length; i++)
+        {
+            char c = normalized[i];
+            if (c is ' ' or '\n')
+            {
+                Flush();
+                batches.Add((BuildUnicodeInputs(normalized, ref i), true));
+                continue;
+            }
+            current.AddRange(BuildUnicodeInputs(normalized, ref i));
+            if (++chars >= MaxBatchChars) Flush();
+        }
+        Flush();
+        return batches;
+    }
+
+    /// <summary>Builds an atomic down/up input pair for one character (real VK_SPACE/VK_RETURN for space/newline, or four inputs for a UTF-16 surrogate pair).</summary>
     internal static Native.Input[] BuildUnicodeInputs(string normalized, ref int index)
     {
         char c = normalized[index];
         if (c == '\n') return [MakeKey(0x0D, '\0', 0), MakeKey(0x0D, '\0', KeyUp)];
+        if (c == ' ') return [MakeKey(0x20, '\0', 0), MakeKey(0x20, '\0', KeyUp)];
         if (char.IsHighSurrogate(c) && index + 1 < normalized.Length && char.IsLowSurrogate(normalized[index + 1]))
         {
             char low = normalized[++index];
