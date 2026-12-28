@@ -493,6 +493,30 @@ public class TaskRunnerTests
     }
 
     [Test]
+    public void PlanReader_ExtractsPartialMessageWhileStreaming()
+    {
+        Assert.That(PlanReader.PartialMessage("""{"observation":"o","actions":[{"op":"type","text":"yok"}],"status":"reply","message":"Evet. """), Is.EqualTo("Evet. "));
+        Assert.That(PlanReader.PartialMessage("""{"status":"reply","message":"Sat\u0131r 1\n\"ikinci"""), Is.EqualTo("Satır 1\n\"ikinci"));
+        Assert.That(PlanReader.PartialMessage("""{"status":"reply","message":"Tamam.","actions":[]}"""), Is.EqualTo("Tamam."));
+        Assert.That(PlanReader.PartialMessage("""{"actions":[{"op":"type","text":"ignored"}]}"""), Is.Empty);
+    }
+
+    [Test]
+    public async Task ReplyStatus_EndsWithoutVerify_OnlyWhenNoPcInputWasSent()
+    {
+        var pure = new FakeModel([Turn("reply") with { Message = "Evet, hatırlıyorum." }]);
+        var result = await Run(pure);
+        Assert.That(result.Ending, Is.EqualTo(Ending.Replied));
+        Assert.That(result.Message, Is.EqualTo("Evet, hatırlıyorum."));
+        Assert.That(result.Cost, Is.EqualTo(0.01).Within(1e-9), "VerifyAsync must not run for a pure reply");
+
+        var afterClick = new FakeModel([Turn("continue", Click), Turn("reply")], true);
+        var checkedResult = await Run(afterClick);
+        Assert.That(checkedResult.Ending, Is.EqualTo(Ending.Finished));
+        Assert.That(checkedResult.Cost, Is.EqualTo(0.03).Within(1e-9), "VerifyAsync must still run after PC actions");
+    }
+
+    [Test]
     public async Task ScreenWatch_ReturnsOnlyAfterAChangeComesToRest()
     {
         var size = ScreenWatch.GridWidth * ScreenWatch.GridHeight;

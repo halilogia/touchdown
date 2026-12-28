@@ -40,7 +40,7 @@ public static class PlanReader
 
         // Some models leave the status out while they send steps. Ending the task must always be said.
         var status = !e.TryGetProperty("status", out _) && actions.Count > 0 ? "continue" : Text(e, "status");
-        if (status is not ("continue" or "finished" or "blocked"))
+        if (status is not ("continue" or "reply" or "finished" or "blocked"))
             throw new FormatException("status");
         Region? region = e.TryGetProperty("wait_region", out var r) && r.ValueKind == JsonValueKind.Object
             ? new Region(Number(r, "x"), Number(r, "y"), Number(r, "width"), Number(r, "height"))
@@ -80,6 +80,72 @@ public static class PlanReader
 
     public static Strategy ReadStrategy(JsonElement e) =>
         Text(e, "strategy") is { Length: > 0 } strategy ? new Strategy(strategy, ReadControls(e)) : throw new FormatException("strategy");
+
+    /// <summary>Extracts the top-level "message" string value from an incomplete streaming JSON tool-call buffer.</summary>
+    internal static string PartialMessage(string partialJson)
+    {
+        int depth = 0;
+        for (int i = 0; i < partialJson.Length; i++)
+        {
+            char c = partialJson[i];
+            if (c is '{' or '[') { depth++; continue; }
+            if (c is '}' or ']') { depth--; continue; }
+            if (c != '"') continue;
+
+            // Read string literal
+            int start = ++i;
+            var key = new System.Text.StringBuilder();
+            bool closed = false;
+            for (; i < partialJson.Length; i++)
+            {
+                char s = partialJson[i];
+                if (s == '\\') { i++; if (i < partialJson.Length) key.Append(partialJson[i]); continue; }
+                if (s == '"') { closed = true; break; }
+                key.Append(s);
+            }
+            if (!closed) return "";
+
+            if (depth != 1 || key.ToString() != "message") continue;
+            int j = i + 1;
+            while (j < partialJson.Length && char.IsWhiteSpace(partialJson[j])) j++;
+            if (j >= partialJson.Length || partialJson[j] != ':') continue;
+            j++;
+            while (j < partialJson.Length && char.IsWhiteSpace(partialJson[j])) j++;
+            if (j >= partialJson.Length || partialJson[j] != '"') return "";
+            return DecodePartialString(partialJson, j + 1);
+        }
+        return "";
+    }
+
+    private static string DecodePartialString(string json, int start)
+    {
+        var result = new System.Text.StringBuilder();
+        for (int i = start; i < json.Length; i++)
+        {
+            char c = json[i];
+            if (c == '"') break;
+            if (c != '\\') { result.Append(c); continue; }
+            if (++i >= json.Length) break;
+            switch (json[i])
+            {
+                case '"': result.Append('"'); break;
+                case '\\': result.Append('\\'); break;
+                case '/': result.Append('/'); break;
+                case 'n': result.Append('\n'); break;
+                case 'r': result.Append('\r'); break;
+                case 't': result.Append('\t'); break;
+                case 'b': result.Append('\b'); break;
+                case 'f': result.Append('\f'); break;
+                case 'u':
+                    if (i + 4 >= json.Length) return result.ToString();
+                    if (ushort.TryParse(json.AsSpan(i + 1, 4), System.Globalization.NumberStyles.HexNumber, null, out var code))
+                        result.Append((char)code);
+                    i += 4;
+                    break;
+            }
+        }
+        return result.ToString();
+    }
 
     /// <summary>Models often move to a list and then scroll without naming the place again.</summary>
     private static void ScrollWhereThePointerWasPut(List<AgentAction> actions)

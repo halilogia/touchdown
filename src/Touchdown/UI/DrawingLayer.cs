@@ -34,6 +34,12 @@ internal sealed class DrawingLayer : Window
     private int _letters;
     private long _shownAt;
     private IntPtr _handle;
+    private Note? _streamNote;
+    private TextBlock? _streamWords;
+    private bool _streamClosedByUser;
+
+    public bool HasStream => _streamNote is not null;
+    public void BeginTurn() => _streamClosedByUser = false;
 
     public DrawingLayer()
     {
@@ -118,6 +124,7 @@ internal sealed class DrawingLayer : Window
 
     internal void Close(Note note)
     {
+        if (note == _streamNote) { _streamNote = null; _streamWords = null; _streamClosedByUser = true; }
         _notes.Remove(note);
         _canvas.Children.Remove(note.Body);
         foreach (var part in note.Parts) _canvas.Children.Remove(part);
@@ -147,8 +154,83 @@ internal sealed class DrawingLayer : Window
         _canvas.Children.Clear();
         _notes.Clear();
         _arrows.Clear();
+        _streamNote = null;
+        _streamWords = null;
         _letters = 0;
         if (IsVisible) Hide();
+    }
+
+    /// <summary>Updates a live answer bubble in place as tokens arrive, without flickering or starting the auto-hide timer early.</summary>
+    public void Stream(string text, double anchorX, double anchorY)
+    {
+        if (string.IsNullOrEmpty(text) || _streamClosedByUser) return;
+        var screen = System.Windows.Forms.Screen.PrimaryScreen!.Bounds;
+        if (!IsVisible) Show();
+        Native.SetWindowPos(_handle, -1, screen.X, screen.Y, screen.Width, screen.Height, 0x10);
+        double scale = VisualTreeHelper.GetDpi(this).DpiScaleX;
+        var area = new Size(screen.Width / scale, screen.Height / scale);
+        var target = new Point(anchorX / scale, anchorY / scale);
+
+        if (_streamNote is null)
+        {
+            Clear();
+            if (!IsVisible) Show();
+            Native.SetWindowPos(_handle, -1, screen.X, screen.Y, screen.Width, screen.Height, 0x10);
+            var body = Words(text, Amber, LongWidth);
+            body.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            var place = PlaceBubble(target, body.DesiredSize, area, Taken, _arrows);
+            var tail = new Polygon { Points = Tail(place, target), Fill = Amber };
+            Show(tail);
+            AddNote(body, place, target, tail);
+            _streamNote = _notes[^1];
+            _streamWords = (TextBlock)((DockPanel)body.Child).Children[1];
+            _hand.Start();
+            return;
+        }
+
+        _streamWords!.Text = text;
+        UpdateStreamLayout(_streamNote, target, area);
+    }
+
+    /// <summary>Completes a streamed bubble and starts its reading timer, or draws a normal bubble if nothing streamed.</summary>
+    public void FinishStream(string finalText, double anchorX, double anchorY)
+    {
+        if (_streamClosedByUser) { _streamClosedByUser = false; return; }
+        if (_streamNote is not null)
+        {
+            var screen = System.Windows.Forms.Screen.PrimaryScreen!.Bounds;
+            double scale = VisualTreeHelper.GetDpi(this).DpiScaleX;
+            var area = new Size(screen.Width / scale, screen.Height / scale);
+            var target = new Point(anchorX / scale, anchorY / scale);
+            if (!string.IsNullOrEmpty(finalText))
+            {
+                _streamWords!.Text = finalText;
+                UpdateStreamLayout(_streamNote, target, area);
+            }
+            _letters = finalText.Length;
+            _shownAt = Environment.TickCount64;
+            _forget.Stop();
+            _forget.Interval = ReadingTime(_letters);
+            if (!_streamNote.Moved) _forget.Start();
+            _streamNote = null;
+            _streamWords = null;
+            return;
+        }
+        if (!IsVisible && finalText.Length > 0)
+            Draw(new Drawing("bubble", anchorX, anchorY, 0, 0, finalText));
+    }
+
+    private static void UpdateStreamLayout(Note note, Point target, Size area)
+    {
+        note.Body.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+        var place = note.Moved
+            ? Inside(new Rect(note.Place.TopLeft, note.Body.DesiredSize), area)
+            : PlaceBubble(target, note.Body.DesiredSize, area, []);
+        note.Place = place;
+        Canvas.SetLeft(note.Body, place.X);
+        Canvas.SetTop(note.Body, place.Y);
+        if (note.Target is not null && note.Parts.Length > 0 && note.Parts[0] is Polygon tail)
+            tail.Points = Tail(place, target);
     }
 
     /// <summary>Points are physical pixels of the main screen.</summary>
@@ -292,11 +374,11 @@ internal sealed class DrawingLayer : Window
     private static Brush ColorOf(Drawing d) => Colors.GetValueOrDefault(d.Color, Amber);
 
     /// <summary>Every text looks the same: a dark bubble, because the page behind it may be any colour. Only its edge has the colour of the drawing.</summary>
-    private static Border Words(string text, Brush color)
+    private static Border Words(string text, Brush color, double? maxWidth = null)
     {
         var close = new Border { Background = Brushes.Transparent, Cursor = Cursors.Hand, Padding = new Thickness(8, 0, 2, 4), VerticalAlignment = VerticalAlignment.Top, ToolTip = T("Kapat", "Close"), Child = new TextBlock { Text = "×", FontSize = 18, Foreground = color } };
         DockPanel.SetDock(close, Dock.Right);
-        var words = new TextBlock { Text = text, FontSize = 16, Foreground = Ink, MaxWidth = text.Length > 400 ? LongWidth : BubbleWidth, TextWrapping = TextWrapping.Wrap };
+        var words = new TextBlock { Text = text, FontSize = 16, Foreground = Ink, MaxWidth = maxWidth ?? (text.Length > 400 ? LongWidth : BubbleWidth), TextWrapping = TextWrapping.Wrap };
         return new Border
         {
             Cursor = Cursors.SizeAll, Background = Paper, BorderBrush = color, BorderThickness = new Thickness(2), CornerRadius = new CornerRadius(14), Padding = new Thickness(14, 9, 8, 10), Effect = Shadow(),

@@ -8,7 +8,6 @@ on:
       - ".github/workflows/release.yml"
       - ".github/release-notes.md"
       - "THIRD-PARTY-NOTICES.txt"
-    tags: ["v*"]
   workflow_dispatch:
 
 permissions:
@@ -29,15 +28,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if ($env:GITHUB_REF_TYPE -eq 'tag') {
-            $version = $env:GITHUB_REF_NAME.TrimStart('v')
-          } else {
-            [xml]$proj = Get-Content src/Touchdown/Touchdown.csproj
-            $version = $proj.Project.PropertyGroup.Version | Where-Object { $_ } | Select-Object -First 1
-          }
+          [xml]$proj = Get-Content src/Touchdown/Touchdown.csproj
+          $version = $proj.Project.PropertyGroup.Version | Where-Object { $_ } | Select-Object -First 1
           $tag = "v$version"
           gh release view $tag 2>$null | Out-Null
           $exists = ($LASTEXITCODE -eq 0)
+          $global:LASTEXITCODE = 0
           "version=$version" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
           "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
           "should_release=$(if ($exists) { 'false' } else { 'true' })" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
@@ -60,7 +56,7 @@ jobs:
           Copy-Item LICENSE, THIRD-PARTY-NOTICES.txt out/Touchdown
           dotnet tool install -g vpk --version 1.2.161
           vpk download github --repoUrl "https://github.com/${{ github.repository }}" --token $env:GH_TOKEN --outputDir Releases
-          if ($LASTEXITCODE -ne 0) { Write-Host "No previous Velopack release found; building full package." }
+          if ($LASTEXITCODE -ne 0) { $global:LASTEXITCODE = 0; Write-Host "No previous Velopack release found; building full package." }
           vpk pack `
             --packId Touchdown `
             --packVersion "${{ steps.meta.outputs.version }}" `
@@ -71,8 +67,7 @@ jobs:
             --outputDir Releases
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           vpk upload github `
-            --repoUrl "https://github.com/${{ github.repository }}" `
-            --token $env:GH_TOKEN `
+            --repoUrl "https://github.com/${{ github.repository }}" --token $env:GH_TOKEN `
             --outputDir Releases `
             --tag "${{ steps.meta.outputs.tag }}" `
             --releaseName "Touchdown ${{ steps.meta.outputs.tag }}" `

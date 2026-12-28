@@ -295,7 +295,11 @@ public partial class BarWindow : Window, IUserSurface
             : _working ? T("Çalışırken beni dinle", "Listen while working")
             : T("Beni dinle", "Listen to me"));
         ShowHeard("");
-        if (!_working) ShowButtons();
+        if (!_working)
+        {
+            ShowButtons();
+            if (on) SetDot("#F2B84B", true);
+        }
     }
 
     private void ShowHeard(string text)
@@ -415,8 +419,10 @@ public partial class BarWindow : Window, IUserSurface
         _progress = new(Phase.Thinking, 0, 0);
         _clock.Restart();
         _drawings.Clear();
+        _drawings.BeginTurn();
         ShowWorking(true, goal);
         if (_lastOther != IntPtr.Zero) Native.SetForegroundWindow(_lastOther);
+        Ending? lastEnding = null;
 
         try
         {
@@ -425,13 +431,15 @@ public partial class BarWindow : Window, IUserSurface
                 new Limits(Dollars: _settings.Budget), p => Dispatcher.BeginInvoke(() => ShowProgress(p)))
                 {
                     QuickSteps = _settings.QuickSteps && OpenRouterModel.CanSkipThinking(_settings.Model), Instructions = _settings.Instructions,
-                    Memory = _settings.Memory ? new TaskMemory(TaskMemory.DefaultFile) : null, History = _session, AskToGoOn = AskToGoOnAsync
+                    Memory = _settings.Memory ? new TaskMemory(TaskMemory.DefaultFile) : null, History = _session, AskToGoOn = AskToGoOnAsync,
+                    OnStreamText = text => Dispatcher.BeginInvoke(() => ShowStreamText(text))
                 };
             _runner = runner;
             ExpectHand();
             // Typed tasks are listened to as well, but a speech model is never downloaded unasked.
             if (Speech.IsInstalled && !_micMuted) SetFollowing(true);
             var result = await Task.Run(() => runner.RunAsync(spoken ? goal + TaskRunner.SpokenNote : goal, stop.Token));
+            lastEnding = result.Ending;
             ShowResult(result);
         }
         catch (Exception error)
@@ -452,9 +460,17 @@ public partial class BarWindow : Window, IUserSurface
             ShowButtons();
             ShowFollowing();
             stop.Dispose();
-            System.Media.SystemSounds.Asterisk.Play();
+            if (lastEnding != Ending.Replied) System.Media.SystemSounds.Asterisk.Play();
             if (_closeWhenStopped) Close();
         }
+    }
+
+    private void ShowStreamText(string text)
+    {
+        if (_running is null || string.IsNullOrEmpty(text)) return;
+        var shown = text.Length > 1500 ? text[..1500] + "…" : text;
+        if (Native.GetWindowRect(_handle, out var bar))
+            _drawings.Stream(shown, (bar.Left + bar.Right) / 2.0, bar.Bottom);
     }
 
     internal void ShowProgress(Progress progress)
@@ -506,6 +522,7 @@ public partial class BarWindow : Window, IUserSurface
         var (title, color) = result.Ending switch
         {
             Ending.Finished => (T("Bitti", "Done"), "#7CCB8B"),
+            Ending.Replied => (T("Yanıt", "Reply"), _following is not null ? "#F2B84B" : "#7CCB8B"),
             Ending.NeedsUser => (T("Seni bekliyor", "Waiting for you"), "#F2B84B"),
             Ending.Unconfirmed => (T("Tamamlanamadı", "Not completed"), "#FF7A63"),
             Ending.LimitReached => (T("Sınıra geldi", "Limit reached"), "#F2B84B"),
@@ -514,16 +531,20 @@ public partial class BarWindow : Window, IUserSurface
         };
         var facts = FactLine(result.Turns, result.Duration, result.Cost);
         ShowEnd(title, result.Message, color, facts);
-        if (result.Ending is not (Ending.Finished or Ending.Stopped)) return;
+        if (result.Ending is not (Ending.Finished or Ending.Replied or Ending.Stopped)) return;
         // Good news needs no place in the bar: it hangs below it as a bubble for a while and stays in the logo's tooltip.
         Motion.Reveal(StatusPanel, false);
         Dot.ToolTip = $"{result.Message}\n{facts}";
-        if (result.Ending == Ending.Finished && !_drawings.IsVisible && result.Message.Length > 0 && Native.GetWindowRect(_handle, out var bar))
+        if (result.Ending is (Ending.Finished or Ending.Replied) && result.Message.Length > 0 && Native.GetWindowRect(_handle, out var bar))
         {
             var text = result.Message.Length > 1500 ? result.Message[..1500] + "…" : result.Message;
             Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () =>
             {
-                if (_running is null && Native.GetWindowRect(_handle, out bar)) _drawings.Draw(new Drawing("bubble", (bar.Left + bar.Right) / 2.0, bar.Bottom, 0, 0, text));
+                if (_running is null && Native.GetWindowRect(_handle, out bar))
+                {
+                    if (_drawings.HasStream) _drawings.FinishStream(text, (bar.Left + bar.Right) / 2.0, bar.Bottom);
+                    else if (!_drawings.IsVisible) _drawings.Draw(new Drawing("bubble", (bar.Left + bar.Right) / 2.0, bar.Bottom, 0, 0, text));
+                }
             });
         }
     }

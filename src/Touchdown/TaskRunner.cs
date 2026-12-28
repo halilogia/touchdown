@@ -2,7 +2,7 @@ namespace Touchdown;
 
 public sealed record Limits(int Turns = 300, double Dollars = 0.50, int Minutes = 60);
 
-public enum Ending { Finished, NeedsUser, Unconfirmed, LimitReached, Stopped, Failed }
+public enum Ending { Finished, Replied, NeedsUser, Unconfirmed, LimitReached, Stopped, Failed }
 
 public sealed record RunResult(Ending Ending, string Message, int Turns, double Cost, TimeSpan Duration);
 
@@ -52,6 +52,9 @@ public sealed class TaskRunner(IModel model, IDesktop desktop, IRunLog log, Limi
     /// <summary>Asks whether to go on when a limit is reached. Without it the task ends there.</summary>
     public Func<string, CancellationToken, Task<bool>>? AskToGoOn { get; init; }
 
+    /// <summary>Called while the model is streaming its reply message, so the user can read it word by word.</summary>
+    public Action<string>? OnStreamText { get; init; }
+
     /// <summary>The user counts as busy for this long after the last touch. Then the task goes on by itself.</summary>
     internal TimeSpan Busy { get; init; } = TimeSpan.FromSeconds(1.5);
 
@@ -85,7 +88,7 @@ public sealed class TaskRunner(IModel model, IDesktop desktop, IRunLog log, Limi
         using var review = new StrategyReview(model, log, Memory);
         double cost = 0;
         int turn = 0, rejected = 0, idle = 0, watching = 0, movedTargets = 0;
-        bool gaveUpBefore = false, askedAgain = false;
+        bool gaveUpBefore = false, askedAgain = false, anyActed = false;
         Region? watched = null;
 
         RunResult End(Ending ending, string message)
@@ -149,7 +152,7 @@ public sealed class TaskRunner(IModel model, IDesktop desktop, IRunLog log, Limi
                 cost += review.Update(turn, goal, history, view);
                 var used = effort.Next;
                 Reply<Plan> reply;
-                try { reply = await model.DecideAsync(goal, history.ToString(), view, used, interrupt.Token); }
+                try { reply = await model.DecideAsync(goal, history.ToString(), view, used, OnStreamText, interrupt.Token); }
                 catch (OperationCanceledException) when (!ct.IsCancellationRequested) { continue; }
                 var plan = reply.Value;
                 cost += reply.Cost;
@@ -242,9 +245,12 @@ public sealed class TaskRunner(IModel model, IDesktop desktop, IRunLog log, Limi
                 idle = acted || changed ? 0 : idle + 1;
                 watching = acted ? 0 : watching + 1;
 
+                if (acted) anyActed = true;
                 if (failed || !_said.IsEmpty)
                     continue;
-                if (plan.Status == "finished")
+                if (plan.Status == "reply" && !anyActed && plan.Actions.All(a => !UsesInput(a)))
+                    return End(Ending.Replied, plan.Message);
+                if (plan.Status is "finished" or "reply")
                 {
                     report(new Progress(Phase.Checking, turn, cost));
                     var after = await desktop.LookAsync(ct);

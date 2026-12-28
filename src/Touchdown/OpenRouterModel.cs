@@ -40,11 +40,11 @@ public sealed class OpenRouterModel(HttpClient http, string apiKey, string model
 
         Showing and explaining:
         - You can draw over the screen for the user. Drawings change nothing on the PC and are not in your screenshots. `bubble`: text pointing at x,y or an element id. `arrow`: from x,y to x2,y2 or to an element id, with an optional short text. `box`: a frame from x,y to x2,y2, with an optional short text. `circle`: the same as `box`, but round. `color` changes the colour when the user asks for it or when several drawings must be told apart. Longer explanations always go into a bubble. They disappear by themselves after there was time to read them; `clear` removes them at once, for example when the user asks for it.
-        - If the user asks a question about the screen, or where something is or how to do something, do not do it for them. Answer with drawings right where it matters, in LANGUAGE, short and clear. If the question is the whole task, set status to `finished` in the same turn and put the same answer into `message`. If it came up during other work, answer and go on with that work in the same turn.
+        - If the user asks a question about the screen, or where something is or how to do something, do not do it for them. Answer with drawings right where it matters, in LANGUAGE, short and clear. If the question is the whole request (or the user is only chatting or asking what you remember), put the answer into `message` and set status to `reply` in the same turn. If it came up during other work, answer and go on with that work in the same turn.
         - Drawings of one turn replace those of earlier turns. For an ordinary task do not draw.
 
         Finishing:
-        - status is `continue` until every part of the task is done. One step or one move is not the task. A game is finished only at its result screen. If you were to win and the result screen shows that you lost, the match is over all the same: report `finished` and say honestly that you lost and why. Play again only if the user asked for that.
+        - status is `continue` until every part of the task is done. One step or one move is not the task. Never use `reply` when the user asked you to operate the PC or do a task; `reply` is only for pure questions, chat or screen explanations that need no PC actions. A game is finished only at its result screen. If you were to win and the result screen shows that you lost, the match is over all the same: report `finished` and say honestly that you lost and why. Play again only if the user asked for that.
         - `finished` needs proof visible on the screen or in your notes. `message` then tells the user the result in LANGUAGE.
         - You make the decisions. A hard or uncertain position is no reason to stop. `blocked` is only for things only the user can do: sign-in, password, captcha, payment.
         - Set next_is_hard when the next turn needs real thinking, such as choosing a move or comparing results.
@@ -73,6 +73,8 @@ public sealed class OpenRouterModel(HttpClient http, string apiKey, string model
     private static readonly JsonNode ActTool = JsonNode.Parse("""
         {"type":"function","function":{"name":"act","description":"The next steps on the PC.","parameters":{"type":"object","properties":{
           "observation":{"type":"string","description":"What the screen shows now and whether the last steps worked. At most 12 words, in LANGUAGE."},
+          "status":{"type":"string","enum":["continue","reply","finished","blocked"]},
+          "message":{"type":"string","description":"For reply, finished or blocked: what the user should know, in LANGUAGE."},
           "notes":{"type":"string","description":"Lasting facts for later turns. Leave out to keep the current notes."},
           "found":{"type":"string","description":"What you read on this screen that the answer will need. The program adds it to a list, so do not repeat earlier parts. Leave out when you only operate the PC."},
           "controls":{"type":"array","description":"Controls whose real effect you just learned. The program keeps the list, so send only new or corrected ones, a corrected one under the same name. No things that change, such as the cards on offer.","items":{"type":"object","properties":{
@@ -94,8 +96,6 @@ public sealed class OpenRouterModel(HttpClient http, string apiKey, string model
           "wait":{"type":"string","enum":["none","page","other_side"],"description":"What the program waits for after the actions. page: something opens or loads. other_side: somebody else acts next, so always this after your move in a turn-based game."},
           "max_wait_seconds":{"type":"integer"},
           "wait_region":{"type":"object","properties":{"x":{"type":"number"},"y":{"type":"number"},"width":{"type":"number"},"height":{"type":"number"}},"required":["x","y","width","height"]},
-          "status":{"type":"string","enum":["continue","finished","blocked"]},
-          "message":{"type":"string","description":"For finished or blocked: what the user should know, in LANGUAGE."},
           "next_is_hard":{"type":"boolean"}},
           "required":["observation","actions","status"]}}}
         """)!;
@@ -118,7 +118,10 @@ public sealed class OpenRouterModel(HttpClient http, string apiKey, string model
         AskAsync(ReviewPrompt, $"TASK FROM THE USER:\n{goal}\n\n{history}\n{Describe(view)}", view, StrategyTool, "medium", PlanReader.ReadStrategy, ct);
 
     public Task<Reply<Plan>> DecideAsync(string goal, string history, ScreenView view, string effort, CancellationToken ct) =>
-        AskAsync(PlanPrompt, $"TASK FROM THE USER:\n{goal}\n\n{history}\n{Describe(view)}", view, ActTool, effort, PlanReader.ReadPlan, ct);
+        DecideAsync(goal, history, view, effort, null, ct);
+
+    public Task<Reply<Plan>> DecideAsync(string goal, string history, ScreenView view, string effort, Action<string>? onText, CancellationToken ct) =>
+        AskAsync(PlanPrompt, $"TASK FROM THE USER:\n{goal}\n\n{history}\n{Describe(view)}", view, ActTool, effort, PlanReader.ReadPlan, ct, onText);
 
     public Task<Reply<Verdict>> VerifyAsync(string goal, string history, string claim, ScreenView view, string effort, CancellationToken ct) =>
         AskAsync(CheckPrompt, $"TASK:\n{goal}\n\nCLAIM:\n{claim}\n\nRECORD:\n{history}\n{Describe(view)}", view, VerdictTool, effort, PlanReader.ReadVerdict, ct);
@@ -166,12 +169,13 @@ public sealed class OpenRouterModel(HttpClient http, string apiKey, string model
     }
 
     private async Task<Reply<TAnswer>> AskAsync<TAnswer>(string system, string text, ScreenView view, JsonNode tool, string effort,
-        Func<JsonElement, TAnswer> read, CancellationToken ct)
+        Func<JsonElement, TAnswer> read, CancellationToken ct, Action<string>? onText = null)
     {
         var clock = Stopwatch.StartNew();
         double cost = 0;
         string problem = "";
         var problems = new List<string>();
+        bool stream = onText is not null;
         for (int attempt = 1; attempt <= 3; attempt++)
         {
             bool badAnswer = false;
@@ -203,6 +207,11 @@ public sealed class OpenRouterModel(HttpClient http, string apiKey, string model
                     })
             };
 
+            if (stream)
+            {
+                body["stream"] = true;
+                body["stream_options"] = new JsonObject { ["include_usage"] = true };
+            }
             if (ProviderChoice(modelId) is { } provider) body["provider"] = provider;
             if (CachesOnRequest) body["prompt_cache_options"] = new JsonObject { ["mode"] = "explicit" };
 
@@ -214,22 +223,44 @@ public sealed class OpenRouterModel(HttpClient http, string apiKey, string model
                 request.Content = new StringContent(body.ToJsonString(), Encoding.UTF8, "application/json");
                 using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
                 timeout.CancelAfter(TimeSpan.FromSeconds(120));
-                using var response = await http.SendAsync(request, timeout.Token);
-                var json = await response.Content.ReadAsStringAsync(timeout.Token);
+                using var response = await http.SendAsync(request, stream ? HttpCompletionOption.ResponseHeadersRead : HttpCompletionOption.ResponseContentRead, timeout.Token);
                 if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
                     throw new ModelException(T("OpenRouter anahtarı kabul edilmedi. Ayarlardan yeniden gir.", "OpenRouter did not accept the key. Enter it again in settings."));
                 if (response.StatusCode == HttpStatusCode.PaymentRequired)
                     throw new ModelException(T("OpenRouter bakiyesi yetersiz.", "Not enough OpenRouter credit."));
                 if (!response.IsSuccessStatusCode)
                 {
+                    var json = await response.Content.ReadAsStringAsync(timeout.Token);
                     problem = $"OpenRouter {(int)response.StatusCode}: {json[..Math.Min(json.Length, 300)]}";
                     if (response.StatusCode == HttpStatusCode.TooManyRequests) pause = LimitPause(response, attempt);
                     if (quick) badAnswer = (int)response.StatusCode is 400 or 404 or 422;
                     else if ((int)response.StatusCode is >= 400 and < 500 and not 408 and not 429)
                         throw new ModelException(problem);
                 }
+                else if (stream)
+                {
+                    var (arguments, chunkCost, tokens, providerName, streamError) = await ReadStreamAsync(response, onText!, timeout.Token);
+                    cost += chunkCost;
+                    answeredBy = providerName;
+                    if (streamError.Length > 0)
+                    {
+                        problem = streamError;
+                    }
+                    else if (arguments is not null)
+                    {
+                        answer = arguments;
+                        using var parsed = JsonDocument.Parse(arguments);
+                        return new Reply<TAnswer>(read(parsed.RootElement), cost, clock.Elapsed.TotalSeconds, tokens, answeredBy, string.Join(" | ", problems));
+                    }
+                    else
+                    {
+                        problem = T("Model geçerli bir adım göndermedi.", "The model did not send a valid step.");
+                        badAnswer = true;
+                    }
+                }
                 else
                 {
+                    var json = await response.Content.ReadAsStringAsync(timeout.Token);
                     using var document = JsonDocument.Parse(json);
                     var root = document.RootElement;
                     int tokens = 0;
@@ -263,5 +294,69 @@ public sealed class OpenRouterModel(HttpClient http, string apiKey, string model
                 await Task.Delay(pause, ct);
         }
         throw new ModelException(problem, string.Join(" | ", problems));
+    }
+
+    private static async Task<(string? Arguments, double Cost, int Tokens, string Provider, string Error)> ReadStreamAsync(
+        HttpResponseMessage response, Action<string> onText, CancellationToken ct)
+    {
+        using var body = await response.Content.ReadAsStreamAsync(ct);
+        using var reader = new StreamReader(body);
+        var toolArgs = new StringBuilder();
+        var contentText = new StringBuilder();
+        double cost = 0;
+        int tokens = 0;
+        string provider = "", lastStreamed = "";
+
+        while (await reader.ReadLineAsync(ct) is { } line)
+        {
+            if (line.Length == 0 || line[0] == ':') continue;
+            if (!line.StartsWith("data: ", StringComparison.Ordinal)) continue;
+            var data = line[6..].Trim();
+            if (data == "[DONE]") break;
+
+            using var doc = JsonDocument.Parse(data);
+            var root = doc.RootElement;
+            if (root.TryGetProperty("error", out var err) && err.ValueKind == JsonValueKind.Object)
+            {
+                var msg = err.TryGetProperty("message", out var m) && m.ValueKind == JsonValueKind.String ? m.GetString()! : err.GetRawText();
+                return (null, cost, tokens, provider, "OpenRouter: " + msg);
+            }
+            if (root.TryGetProperty("provider", out var p) && p.ValueKind == JsonValueKind.String && p.GetString() is { Length: > 0 } prov)
+                provider = prov;
+            if (root.TryGetProperty("usage", out var usage) && usage.ValueKind == JsonValueKind.Object)
+            {
+                if (usage.TryGetProperty("cost", out var c) && c.ValueKind == JsonValueKind.Number) cost = c.GetDouble();
+                if (usage.TryGetProperty("completion_tokens", out var t) && t.ValueKind == JsonValueKind.Number) tokens = t.GetInt32();
+            }
+            if (!root.TryGetProperty("choices", out var choices) || choices.ValueKind != JsonValueKind.Array || choices.GetArrayLength() == 0 ||
+                !choices[0].TryGetProperty("delta", out var delta) || delta.ValueKind != JsonValueKind.Object)
+                continue;
+
+            bool grew = false;
+            if (delta.TryGetProperty("tool_calls", out var calls) && calls.ValueKind == JsonValueKind.Array && calls.GetArrayLength() > 0 &&
+                calls[0].TryGetProperty("function", out var fn) && fn.ValueKind == JsonValueKind.Object &&
+                fn.TryGetProperty("arguments", out var arg) && arg.ValueKind == JsonValueKind.String && arg.GetString() is { Length: > 0 } piece)
+            {
+                toolArgs.Append(piece);
+                grew = true;
+            }
+            if (delta.TryGetProperty("content", out var content) && content.ValueKind == JsonValueKind.String && content.GetString() is { Length: > 0 } textPiece)
+            {
+                contentText.Append(textPiece);
+                grew = true;
+            }
+            if (!grew) continue;
+            var partial = PlanReader.PartialMessage(toolArgs.Length > 0 ? toolArgs.ToString() : contentText.ToString());
+            if (partial.Length > lastStreamed.Length)
+            {
+                lastStreamed = partial;
+                onText(partial);
+            }
+        }
+
+        if (toolArgs.Length > 0) return (toolArgs.ToString(), cost, tokens, provider, "");
+        var raw = contentText.ToString();
+        int start = raw.IndexOf('{'), end = raw.LastIndexOf('}');
+        return (start >= 0 && end > start ? raw[start..(end + 1)] : null, cost, tokens, provider, "");
     }
 }

@@ -241,6 +241,25 @@ public class BarWindowTests
     }
 
     [Test]
+    public void StreamingBubble_UpdatesInPlace_AndFinishesWithoutDuplicate()
+    {
+        var layer = new DrawingLayer();
+        try
+        {
+            layer.BeginTurn();
+            layer.Stream("Evet.", 400, 80);
+            Assert.That(layer.HasStream, Is.True);
+            Assert.That(layer.Notes, Has.Count.EqualTo(1));
+            layer.Stream("Evet. AnimeForge için araştırma yapıyordum.", 400, 80);
+            Assert.That(layer.Notes, Has.Count.EqualTo(1));
+            layer.FinishStream("Evet. AnimeForge için araştırma yapıyordum.", 400, 80);
+            Assert.That(layer.HasStream, Is.False);
+            Assert.That(layer.Notes, Has.Count.EqualTo(1));
+        }
+        finally { layer.Close(); }
+    }
+
+    [Test]
     public void Settings_OpenInBothLanguages_AndMarkTheChosenModel()
     {
         foreach (var language in new[] { Texts.English, Texts.Turkish })
