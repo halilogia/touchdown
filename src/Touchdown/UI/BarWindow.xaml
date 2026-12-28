@@ -4,15 +4,46 @@
         xmlns:ui="clr-namespace:Touchdown.UI"
         Title="Touchdown" Icon="/Touchdown;component/touchdown.ico" Width="400" SizeToContent="Height" WindowStyle="None" ResizeMode="NoResize"
         AllowsTransparency="True" Background="Transparent" Topmost="True"
+        MouseEnter="OnBarMouseEnter" MouseLeave="OnBarMouseLeave"
         FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="13" Foreground="#F3F1EC"
         TextOptions.TextFormattingMode="Display">
     <Window.Resources>
         <ResourceDictionary Source="/Touchdown;component/UI/Theme.xaml"/>
     </Window.Resources>
 
-    <Border Background="{StaticResource Panel}" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="18" Padding="12,6,8,6"
+    <Border x:Name="RootBorder" Background="{StaticResource Panel}" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="18" Padding="12,6,8,6"
             MouseLeftButtonDown="OnDrag">
-        <StackPanel>
+        <Grid>
+            <DockPanel x:Name="MiniRow" MinHeight="26" Visibility="Collapsed">
+                <Grid x:Name="MiniOrb" Width="24" Height="24" Margin="0,0,8,0" VerticalAlignment="Center">
+                    <Ellipse x:Name="MiniOrbHalo" Width="24" Height="24">
+                        <Ellipse.Fill>
+                            <RadialGradientBrush>
+                                <GradientStop Color="#88F2B84B" Offset="0"/>
+                                <GradientStop Color="#00F2B84B" Offset="1"/>
+                            </RadialGradientBrush>
+                        </Ellipse.Fill>
+                    </Ellipse>
+                    <Ellipse x:Name="MiniMicRing" Width="20" Height="20" Stroke="#AAF2B84B" StrokeThickness="1.2" Visibility="Collapsed"/>
+                    <Ellipse x:Name="MiniOrbCore" Width="13" Height="13" Fill="{StaticResource Amber}"/>
+                </Grid>
+                <Button x:Name="MiniStopButton" DockPanel.Dock="Right" Width="22" Height="22" Margin="8,0,0,0" Padding="0" Click="OnStop" Cursor="Hand" FocusVisualStyle="{x:Null}">
+                    <Button.Template>
+                        <ControlTemplate TargetType="Button">
+                            <Border x:Name="StopCircle" Background="#C74330" CornerRadius="11">
+                                <Rectangle Width="7" Height="7" RadiusX="1.5" RadiusY="1.5" Fill="#F3F1EC" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            </Border>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="StopCircle" Property="Background" Value="#DE523D"/></Trigger>
+                                <Trigger Property="IsPressed" Value="True"><Setter TargetName="StopCircle" Property="Background" Value="#A83525"/></Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Button.Template>
+                </Button>
+                <TextBlock x:Name="MiniText" FontSize="12.5" FontWeight="SemiBold" Foreground="{StaticResource Ink}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+            </DockPanel>
+
+            <StackPanel x:Name="FullContent">
             <DockPanel MinHeight="30">
                 <Path x:Name="Dot" Width="12" Height="19" Margin="0,0,9,0" Fill="{StaticResource Quiet}" VerticalAlignment="Center" Stretch="Uniform" RenderTransformOrigin="0.5,0.5"
                       Data="M32,46 L49.2,18.4 L39.1,20.4 L40.8,8.2 L35.1,7.3 L33.4,19.2 L24.7,14.2 Z"/>
@@ -60,7 +91,6 @@
 
             <StackPanel x:Name="StepsPanel" Margin="21,4,6,1" ClipToBounds="True" Visibility="Collapsed">
                 <StackPanel x:Name="Steps"/>
-                <TextBlock x:Name="HeardText" Foreground="{StaticResource Amber}" FontSize="12" Margin="0,3,0,0" TextWrapping="Wrap" Visibility="Collapsed"/>
             </StackPanel>
 
             <StackPanel x:Name="StatusPanel" Margin="21,6,6,2" ClipToBounds="True" Visibility="Collapsed">
@@ -88,6 +118,7 @@
                     <Button x:Name="RefuseButton" Padding="12,5" Margin="8,0,0,0" Click="OnRefuse"/>
                 </StackPanel>
             </StackPanel>
-        </StackPanel>
+            </StackPanel>
+        </Grid>
     </Border>
 </Window>

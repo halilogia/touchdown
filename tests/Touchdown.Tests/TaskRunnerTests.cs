@@ -778,6 +778,40 @@ public class TaskRunnerTests
     [TestCase(0xAFu, false, false)]
     public void ModifiersSoundKeysAndTheShortcut_AreNotTakingOver(uint key, bool ctrl, bool work) => Assert.That(UserInput.IsWork(key, ctrl), Is.EqualTo(work));
 
+    [Test]
+    public async Task AdaptiveSettle_ReturnsEarlyWhenScreenAlreadyChanged_AndFastCaptureIsTighter()
+    {
+        var size = ScreenWatch.GridWidth * ScreenWatch.GridHeight;
+        var before = new byte[size];
+        var after = new byte[size];
+        Array.Fill(after, (byte)200);
+
+        var balanced = WindowsDesktop.SettleTimings(ActionSpeed.Balanced, fastCapture: false);
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        bool changed = await ScreenWatch.WaitAsync(() => after, balanced.Limit, balanced.Quiet, default, intervalMs: balanced.IntervalMs, seen: before);
+        clock.Stop();
+
+        Assert.That(changed, Is.True);
+        Assert.That(clock.ElapsedMilliseconds, Is.LessThan((long)balanced.Limit.TotalMilliseconds - 150));
+
+        var normalProfile = WindowsDesktop.CaptureProfile(false);
+        var fastProfile = WindowsDesktop.CaptureProfile(true);
+        Assert.That(normalProfile.Width, Is.EqualTo(1280));
+        Assert.That(fastProfile.Width, Is.EqualTo(1024));
+        Assert.That(fastProfile.JpegQuality, Is.EqualTo(75L));
+        Assert.That(fastProfile.ElementTimeoutMs, Is.EqualTo(350));
+
+        var fastSettle = WindowsDesktop.SettleTimings(ActionSpeed.Balanced, fastCapture: true);
+        Assert.That(fastSettle.Limit, Is.LessThan(balanced.Limit));
+        Assert.That(fastSettle.Quiet, Is.LessThan(balanced.Quiet));
+
+        var normalWatch = WindowsDesktop.WatchTimings(ActionSpeed.Balanced, fastCapture: false);
+        var fastWatch = WindowsDesktop.WatchTimings(ActionSpeed.Balanced, fastCapture: true);
+        Assert.That(fastWatch.PageRest, Is.LessThan(normalWatch.PageRest));
+        Assert.That(fastWatch.ReplyRest, Is.LessThan(normalWatch.ReplyRest));
+        Assert.That(fastWatch.PageIntervalMs, Is.LessThan(normalWatch.PageIntervalMs));
+    }
+
     /// <summary>Moves the real mouse a little and back, so it runs only when asked for by name.</summary>
     [Test, Explicit]
     public async Task TheAgentsOwnMouse_IsNotTheUser()

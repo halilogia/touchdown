@@ -17,8 +17,8 @@ internal static class ElementReader
         ControlType.MenuItem, ControlType.RadioButton, ControlType.TabItem, ControlType.TreeItem
     ];
 
-    public static async Task<IReadOnlyList<ScreenElement>> ReadAsync(IntPtr window, int width, int height, double scale, CancellationToken ct, int screenX = 0, int screenY = 0) =>
-        await Limited(() => Read(window, width, height, scale, screenX, screenY), 900, ct) ?? [];
+    public static async Task<IReadOnlyList<ScreenElement>> ReadAsync(IntPtr window, int width, int height, double scale, CancellationToken ct, int screenX = 0, int screenY = 0, int timeoutMs = 900) =>
+        await Limited(() => Read(window, width, height, scale, screenX, screenY), timeoutMs, ct) ?? [];
 
     public static Task<string?> NameAtAsync(int x, int y, CancellationToken ct) =>
         Limited<string>(() => AutomationElement.FromPoint(new System.Windows.Point(x, y))?.Current.Name ?? "", 500, ct);

@@ -320,4 +320,84 @@ public class BarWindowTests
             wizard.Close();
         }
     }
+
+    [Test]
+    public void Working_CollapsesToMiniPill_AndExpandsOnHoverQuestionAndSteer()
+    {
+        Assert.That(_bar.IsMiniMode, Is.False);
+        Assert.That(_bar.Width, Is.EqualTo(BarWindow.FullWidth));
+
+        _bar.ShowWorking(true, "2048 oyna");
+        Pump(60);
+        Assert.That(_bar.IsMiniMode, Is.True);
+        Assert.That(_bar.Width, Is.EqualTo(BarWindow.MiniWidth));
+        Assert.That(Part<DockPanel>("MiniRow").Visibility, Is.EqualTo(Visibility.Visible));
+        Assert.That(Part<StackPanel>("FullContent").Visibility, Is.EqualTo(Visibility.Collapsed));
+        Assert.That(Part<TextBlock>("MiniText").Text, Is.EqualTo("2048 oyna"));
+
+        _bar.AddStep("Sağa kaydırıldı");
+        Assert.That(Part<TextBlock>("MiniText").Text, Is.EqualTo("Sağa kaydırıldı"));
+
+        _bar.SetHoverExpanded(true);
+        Assert.That(_bar.IsMiniMode, Is.False);
+        Assert.That(_bar.Width, Is.EqualTo(BarWindow.FullWidth));
+        Assert.That(Part<StackPanel>("FullContent").Visibility, Is.EqualTo(Visibility.Visible));
+
+        _bar.SetHoverExpanded(false);
+        Assert.That(_bar.IsMiniMode, Is.True);
+        Assert.That(_bar.Width, Is.EqualTo(BarWindow.MiniWidth));
+
+        var answer = Task.Run(() => _bar.AskAsync("Şuna tıklansın mı?\nSatın al", default));
+        Pump(200);
+        Assert.That(_bar.IsMiniMode, Is.False);
+        Assert.That(Part<StackPanel>("QuestionPanel").Visibility, Is.EqualTo(Visibility.Visible));
+        Part<Button>("AllowButton").RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+        Pump(300);
+        Assert.That(answer.IsCompletedSuccessfully && answer.Result);
+        Assert.That(_bar.IsMiniMode, Is.True);
+
+        Part<Button>("SteerButton").RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+        Assert.That(_bar.IsMiniMode, Is.False);
+        Assert.That(Part<Border>("SteerPanel").Visibility, Is.EqualTo(Visibility.Visible));
+        Part<Button>("SteerButton").RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+        Assert.That(_bar.IsMiniMode, Is.True);
+
+        _bar.ShowResult(new RunResult(Ending.Finished, "Bitti.", 3, 0.01, TimeSpan.FromSeconds(5)));
+        Assert.That(_bar.IsMiniMode, Is.False);
+        Assert.That(_bar.Width, Is.EqualTo(BarWindow.FullWidth));
+    }
+
+    [Test]
+    public void SpeechCaption_IsHiddenFromScreenshots_AndDisplaysAndHidesText()
+    {
+        var caption = new SpeechCaption();
+        try
+        {
+            caption.ShowText("dur bekle…", _handle, SpeechCaption.CaptionKind.Live);
+            Pump(100);
+            var handle = new WindowInteropHelper(caption).Handle;
+            Assert.That(GetWindowDisplayAffinity(handle, out var affinity));
+            Assert.That(affinity, Is.EqualTo(0x11));
+            Assert.That(caption.IsShown, Is.True);
+            Assert.That(caption.CurrentText, Is.EqualTo("dur bekle…"));
+
+            caption.HideNow();
+            Assert.That(caption.IsShown, Is.False);
+        }
+        finally { caption.Close(); }
+    }
+
+    [Test]
+    public void FastCapture_DefaultsToOff_AndAppearsInSettings()
+    {
+        Assert.That(new AppSettings().FastCapture, Is.False);
+        var window = new SettingsWindow(new AppSettings(), _ => true) { ShowActivated = false };
+        try
+        {
+            window.Show();
+            var box = (CheckBox)window.FindName("FastCaptureBox");
+            Assert.That(box.IsChecked, Is.False);
+        }
+        finally { window.Close(); }
+    }
 }

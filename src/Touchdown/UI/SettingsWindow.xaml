@@ -1,7 +1,7 @@
 <Window x:Class="Touchdown.UI.SettingsWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Icon="/Touchdown;component/touchdown.ico" Width="680" Height="575" WindowStyle="None" ResizeMode="NoResize"
+        Icon="/Touchdown;component/touchdown.ico" Width="680" Height="605" WindowStyle="None" ResizeMode="NoResize"
         AllowsTransparency="True" Background="Transparent" Topmost="True" ShowInTaskbar="False"
         FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="14" Foreground="#F3F1EC" TextOptions.TextFormattingMode="Display">
     <Window.Resources>
@@ -71,6 +71,7 @@
                             <TextBlock x:Name="BudgetLabel" VerticalAlignment="Center"/>
                         </DockPanel>
                         <CheckBox x:Name="QuickBox" Margin="0,12,0,0"/>
+                        <CheckBox x:Name="FastCaptureBox" Margin="0,10,0,0"/>
                     </StackPanel>
 
                     <StackPanel x:Name="SpeechPanel" Visibility="Collapsed">

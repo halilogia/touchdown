@@ -34,6 +34,7 @@ public partial class SettingsWindow : Window
         BudgetBox.Text = settings.Budget.ToString("0.00", Culture);
         PicturesBox.IsChecked = settings.KeepPictures;
         QuickBox.IsChecked = settings.QuickSteps;
+        FastCaptureBox.IsChecked = settings.FastCapture;
         (Texts.Language == Texts.Turkish ? TurkishChoice : EnglishChoice).IsChecked = true;
         ((settings.Speech ?? Texts.Language) == Texts.Turkish ? SpeakTurkish : SpeakEnglish).IsChecked = true;
         (settings.Shortcut == AppSettings.SkydiveShortcut ? SkydiveShortcut : OwnShortcut).IsChecked = true;
@@ -75,6 +76,7 @@ public partial class SettingsWindow : Window
         ModelLabel.Text = T("Seçili model; başka bir OpenRouter modelinin adını da yazabilirsin", "Chosen model; you can also type the name of another OpenRouter model");
         BudgetLabel.Text = T("İş başına en fazla (dolar)", "Most per task (dollars)");
         QuickBox.Content = T("Kolay adımlarda düşünmeden ilerle (daha hızlı, yalnız Haiku)", "Do easy steps without thinking (faster, Haiku only)");
+        FastCaptureBox.Content = T("Hızlı yakalama modu (1024 px ekran, daha kısa bekleme — oyunlar için)", "Fast capture mode (1024 px image, shorter waits — ideal for games)");
         SpeechLabel.Text = T("Hangi dilde konuşacaksın?", "Which language will you speak?");
         SpeechText.Text = T("Sesin bu bilgisayarda yazıya çevrilir. Seçtiğin dilin dosyası (68 MB) ilk kullanımda bir kez iner.\n\nTürkçe: ", "Your speech is turned into text on this PC. The file of a language (68 MB) is downloaded once, when you first use it.\n\nTurkish: ")
             + SpeechModel.Turkish.Credit + T("\nİngilizce: ", "\nEnglish: ") + SpeechModel.English.Credit;
@@ -174,7 +176,7 @@ public partial class SettingsWindow : Window
 
         var chosen = Result with
         {
-            Model = ModelBox.Text.Trim(), Budget = budget, KeepPictures = PicturesBox.IsChecked == true, QuickSteps = QuickBox.IsChecked == true, Shortcut = shortcut,
+            Model = ModelBox.Text.Trim(), Budget = budget, KeepPictures = PicturesBox.IsChecked == true, QuickSteps = QuickBox.IsChecked == true, FastCapture = FastCaptureBox.IsChecked == true, Shortcut = shortcut,
             Speed = DeliberateChoice.IsChecked == true ? ActionSpeed.Deliberate : FastChoice.IsChecked == true ? ActionSpeed.Fast : ActionSpeed.Balanced,
             Instructions = InstructionsBox.Text.Trim(), Memory = MemoryBox.IsChecked == true, PauseOnTouch = PauseOnTouchBox.IsChecked == true,
             Monitor = SelectedMonitor(),

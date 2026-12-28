@@ -14,12 +14,15 @@ namespace Touchdown.UI;
 /// <summary>The bar at the top of the screen: takes the task, shows what is happening, asks for approval and shows the result.</summary>
 public partial class BarWindow : Window, IUserSurface
 {
+    internal const double FullWidth = 400, MiniWidth = 228;
     private static readonly HttpClient Http = new() { Timeout = Timeout.InfiniteTimeSpan };
 
     private readonly DispatcherTimer _tick = new() { Interval = TimeSpan.FromMilliseconds(300) };
     private readonly DispatcherTimer _updateTimer = new() { Interval = TimeSpan.FromHours(6) };
+    private readonly DispatcherTimer _collapseTimer = new() { Interval = TimeSpan.FromMilliseconds(450) };
     private readonly PointerRing _ring = new();
     private readonly DrawingLayer _drawings = new();
+    private readonly SpeechCaption _caption = new();
     private readonly Stopwatch _clock = new();
     private AppSettings _settings = AppSettings.Load();
     private IntPtr _handle, _lastOther;
@@ -28,6 +31,8 @@ public partial class BarWindow : Window, IUserSurface
     private Progress _progress = new(Phase.Thinking, 0, 0);
     private bool _closeWhenStopped, _working, _settingsOpen, _sessionActive, _micMuted, _closing;
     private bool _checkingUpdate, _installingUpdate, _updateDismissed;
+    private bool _miniMode, _hoverExpanded;
+    private string _latestStep = "";
     private TrayIcon? _tray;
     private AppUpdater.UpdateAvailable? _availableUpdate;
     private readonly VoiceInput _voice = new();
@@ -37,6 +42,8 @@ public partial class BarWindow : Window, IUserSurface
     private CancellationTokenSource? _following;
     private Task _followed = Task.CompletedTask;
     internal bool IsFollowing => _following is not null;
+    internal bool IsMiniMode => _miniMode;
+    internal SpeechCaption Caption => _caption;
     internal Action<string>? OnStandbyGoal;
 
     /// <summary>One round of listening. Done keeps the text, Cancel throws it away.</summary>
@@ -78,9 +85,18 @@ public partial class BarWindow : Window, IUserSurface
                 _ = CloseAfterFollowingAsync();
             }
         };
-        Closed += (_, _) => { _updateTimer.Stop(); _tray?.Dispose(); _ring.Close(); _drawings.Close(); _voice.Dispose(); };
+        Closed += (_, _) => { _collapseTimer.Stop(); _updateTimer.Stop(); _tray?.Dispose(); _ring.Close(); _drawings.Close(); _caption.Close(); _voice.Dispose(); };
         _tick.Tick += (_, _) => Tick();
         _updateTimer.Tick += (_, _) => _ = CheckForUpdatesAsync(manual: false);
+        _collapseTimer.Tick += (_, _) =>
+        {
+            _collapseTimer.Stop();
+            if (_working && !IsMouseOver && MenuButton.ContextMenu?.IsOpen != true) SetHoverExpanded(false);
+        };
+        MenuButton.ContextMenu!.Closed += (_, _) =>
+        {
+            if (_working && _hoverExpanded && !IsMouseOver) _collapseTimer.Start();
+        };
     }
 
     internal void ShowTexts()
@@ -99,6 +115,8 @@ public partial class BarWindow : Window, IUserSurface
         Label(SteerButton, T("Yazarak yön ver", "Type a direction"));
         System.Windows.Automation.AutomationProperties.SetName(Steer, T("Çalışırken yön ver", "Give a direction while it works"));
         StopButton.ToolTip = T("Esc'ye iki kez basmak da durdurur", "Pressing Esc twice also stops");
+        MiniStopButton.ToolTip = StopButton.ToolTip;
+        System.Windows.Automation.AutomationProperties.SetName(MiniStopButton, T("Durdur", "Stop"));
         Hint.Text = IdleHint;
         RefuseButton.Content = T("Yapma", "Don't");
         AllowButton.Content = T("İzin ver  ·  Tab", "Allow  ·  Tab");
@@ -305,6 +323,7 @@ public partial class BarWindow : Window, IUserSurface
             : _working ? T("Çalışırken beni dinle", "Listen while working")
             : T("Beni dinle", "Listen to me"));
         ShowHeard("");
+        UpdateMiniVisuals();
         if (!_working)
         {
             ShowButtons();
@@ -312,11 +331,10 @@ public partial class BarWindow : Window, IUserSurface
         }
     }
 
-    private void ShowHeard(string text)
+    private void ShowHeard(string text, SpeechCaption.CaptionKind kind = SpeechCaption.CaptionKind.Live, bool persist = false)
     {
-        HeardText.Text = text;
-        HeardText.Visibility = text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
-        if (text.Length > 0) Motion.Reveal(StepsPanel, true);
+        if (string.IsNullOrWhiteSpace(text)) _caption.HideNow();
+        else _caption.ShowText(text, _handle, kind, persist);
     }
 
     private async Task FollowAsync(Task before, CancellationToken stop)
@@ -327,19 +345,19 @@ public partial class BarWindow : Window, IUserSurface
             var model = Speech;
             if (!model.IsInstalled)
                 await model.InstallAsync(Http,
-                    mb => Dispatcher.BeginInvoke(() => { if (!stop.IsCancellationRequested) ShowHeard(T($"Ses modeli iniyor… {mb:0} / 68 MB", $"Downloading speech model… {mb:0} / 68 MB")); }),
+                    mb => Dispatcher.BeginInvoke(() => { if (!stop.IsCancellationRequested) ShowHeard(T($"Ses modeli iniyor… {mb:0} / 68 MB", $"Downloading speech model… {mb:0} / 68 MB"), SpeechCaption.CaptionKind.Live, persist: true); }),
                     stop);
             await _voice.FollowAsync(model,
                 text => Dispatcher.BeginInvoke(() => { if (!stop.IsCancellationRequested) Heard(text); }),
                 stop,
-                partial: text => Dispatcher.BeginInvoke(() => { if (!stop.IsCancellationRequested && _running is not null) ShowHeard($"“{text}…”"); }));
+                partial: text => Dispatcher.BeginInvoke(() => { if (!stop.IsCancellationRequested && _listening is null) ShowHeard($"“{text}…”", SpeechCaption.CaptionKind.Live); }));
         }
         catch (OperationCanceledException) { }
         catch (Exception error) when (!stop.IsCancellationRequested)
         {
             // The task goes on without the microphone.
             SetFollowing(false);
-            if (_working) ShowHeard(T("Dinleyemedim: ", "Could not listen: ") + error.Message);
+            if (_working) ShowHeard(T("Dinleyemedim: ", "Could not listen: ") + error.Message, SpeechCaption.CaptionKind.Error);
             else ShowStatus(T("Dinleyemedim: ", "Could not listen: ") + error.Message, "");
         }
         catch (Exception) { }
@@ -362,10 +380,10 @@ public partial class BarWindow : Window, IUserSurface
         if (_settingsOpen || _closing) return;
         if (_running is not null)
         {
-            if (SpokenWords.IsStop(text)) { ShowHeard($"“{text}”"); _running.Cancel(); }
+            if (SpokenWords.IsStop(text)) { ShowHeard($"“{text}”", SpeechCaption.CaptionKind.Final); _running.Cancel(); }
             else if (_question is not null && SpokenWords.IsRefusal(text)) _question.TrySetResult(false);
             else if (_question is not null && SpokenWords.IsApproval(text)) ApproveByKey();
-            else if (SpokenWords.IsInstruction(text) || SpokenWords.IsSteering(text)) { ShowHeard($"“{text}”"); _runner?.Tell(text); }
+            else if (SpokenWords.IsInstruction(text) || SpokenWords.IsSteering(text)) { ShowHeard($"“{text}”", SpeechCaption.CaptionKind.Final); _runner?.Tell(text); }
             else ShowHeard("");
             return;
         }
@@ -407,9 +425,12 @@ public partial class BarWindow : Window, IUserSurface
         {
             SteerPanel.Visibility = Visibility.Collapsed;
             LeaveSteering();
+            UpdateMiniMode();
             return;
         }
+        _collapseTimer.Stop();
         SteerPanel.Visibility = Visibility.Visible;
+        UpdateMiniMode();
         Native.SetExtendedStyle(_handle, Native.NoActivate, false);
         Activate();
         Steer.Focus();
@@ -423,8 +444,9 @@ public partial class BarWindow : Window, IUserSurface
         Steer.Clear();
         SteerPanel.Visibility = Visibility.Collapsed;
         LeaveSteering();
+        UpdateMiniMode();
         if (words.Length == 0) return;
-        ShowHeard($"“{words}”");
+        ShowHeard($"“{words}”", SpeechCaption.CaptionKind.Final);
         if (SpokenWords.IsStop(words)) _running?.Cancel();
         else _runner?.Tell(words, typed: true);
     }
@@ -458,8 +480,8 @@ public partial class BarWindow : Window, IUserSurface
 
         try
         {
-            await Task.Delay(300);
-            var runner = new TaskRunner(new OpenRouterModel(Http, key, _settings.Model), new WindowsDesktop(this, _settings.Speed, _settings.Monitor), log,
+            if (_lastOther != IntPtr.Zero) await Task.Delay(150);
+            var runner = new TaskRunner(new OpenRouterModel(Http, key, _settings.Model), new WindowsDesktop(this, _settings.Speed, _settings.Monitor, _settings.FastCapture), log,
                 new Limits(Dollars: _settings.Budget), p => Dispatcher.BeginInvoke(() => ShowProgress(p)))
                 {
                     QuickSteps = _settings.QuickSteps && OpenRouterModel.CanSkipThinking(_settings.Model), Instructions = _settings.Instructions,
@@ -518,15 +540,18 @@ public partial class BarWindow : Window, IUserSurface
     {
         if (paused) _clock.Stop(); else _clock.Start();
         SetDot(paused ? "#A9A69E" : "#F2B84B", !paused);
+        UpdateMiniVisuals();
     }
 
     /// <summary>Shows only the latest step in one compact line so the bar stays slim.</summary>
     internal void AddStep(string? text)
     {
         if (string.IsNullOrWhiteSpace(text) || (Steps.Children.Count > 0 && ((TextBlock)Steps.Children[^1]).Text == text)) return;
+        _latestStep = text;
         Steps.Children.Clear();
         Steps.Children.Add(new TextBlock { Text = text, ToolTip = text, FontSize = 12, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(0, 1, 0, 1), Foreground = (Brush)FindResource("Quiet") });
         Motion.Reveal(StepsPanel, true);
+        UpdateMiniVisuals();
     }
 
     private string PhaseName =>
@@ -542,7 +567,11 @@ public partial class BarWindow : Window, IUserSurface
             _ => T("Kontrol ediyor", "Checking")
         };
 
-    private void ShowFacts() => Facts.Text = $"{PhaseName}  ·  {FactLine(_progress.Turn, _clock.Elapsed, _progress.Cost)}";
+    private void ShowFacts()
+    {
+        Facts.Text = $"{PhaseName}  ·  {FactLine(_progress.Turn, _clock.Elapsed, _progress.Cost)}";
+        UpdateMiniVisuals();
+    }
 
     private static string FactLine(int turn, TimeSpan time, double cost) =>
         T(string.Create(Culture, $"{turn}. adım  ·  {(int)time.TotalMinutes}:{time.Seconds:00}  ·  {cost:0.000} dolar"),
@@ -593,6 +622,9 @@ public partial class BarWindow : Window, IUserSurface
     internal void ShowWorking(bool working, string goal = "")
     {
         _working = working;
+        _hoverExpanded = false;
+        _collapseTimer.Stop();
+        _latestStep = "";
         // While working the bar never takes the keyboard, so typed text goes to the program in front.
         Native.SetExtendedStyle(_handle, Native.NoActivate, working);
         Goal.Visibility = StartButton.Visibility = working ? Visibility.Collapsed : Visibility.Visible;
@@ -611,6 +643,83 @@ public partial class BarWindow : Window, IUserSurface
         ShowFollowing();
         if (!working) { ShowHeard(""); _ring.HideCursor(); }
         SetDot("#F2B84B", working);
+        UpdateMiniMode();
+    }
+
+    internal void SetHoverExpanded(bool expanded)
+    {
+        _hoverExpanded = expanded;
+        UpdateMiniMode();
+    }
+
+    private bool ShouldBeMini() =>
+        _working && !_hoverExpanded && _question is null && SteerPanel.Visibility != Visibility.Visible && MenuButton.ContextMenu?.IsOpen != true;
+
+    private void UpdateMiniMode()
+    {
+        bool mini = ShouldBeMini();
+        if (mini != _miniMode)
+        {
+            _miniMode = mini;
+            MiniRow.Visibility = mini ? Visibility.Visible : Visibility.Collapsed;
+            FullContent.Visibility = mini ? Visibility.Collapsed : Visibility.Visible;
+            RootBorder.Padding = mini ? new Thickness(8, 5, 8, 5) : new Thickness(12, 6, 8, 6);
+            RootBorder.CornerRadius = mini ? new CornerRadius(19) : new CornerRadius(18);
+
+            double oldWidth = double.IsNaN(Width) ? FullWidth : Width;
+            double targetWidth = mini ? MiniWidth : FullWidth;
+            double center = Left + oldWidth / 2;
+            Width = targetWidth;
+            if (IsLoaded && !double.IsNaN(Left))
+            {
+                double nextLeft = center - targetWidth / 2;
+                if (_handle != IntPtr.Zero)
+                {
+                    var work = System.Windows.Forms.Screen.FromHandle(_handle).WorkingArea;
+                    var dpi = VisualTreeHelper.GetDpi(this);
+                    double minX = work.Left / dpi.DpiScaleX + 6;
+                    double maxX = Math.Max(minX, work.Right / dpi.DpiScaleX - targetWidth - 6);
+                    nextLeft = Math.Clamp(nextLeft, minX, maxX);
+                }
+                Left = nextLeft;
+            }
+        }
+        UpdateMiniVisuals();
+    }
+
+    private void UpdateMiniVisuals()
+    {
+        bool paused = _progress.Phase == Phase.Paused;
+        bool stopping = _running is { IsCancellationRequested: true };
+        MiniText.Text = stopping || paused ? PhaseName
+            : _latestStep.Length > 0 ? _latestStep
+            : TitleText.Text.Length > 0 ? TitleText.Text
+            : PhaseName;
+
+        var tipParts = new List<string>(3);
+        if (TitleText.Text.Length > 0) tipParts.Add(TitleText.Text);
+        if (Facts.Text.Length > 0) tipParts.Add(Facts.Text);
+        if (_latestStep.Length > 0 && _latestStep != TitleText.Text) tipParts.Add(_latestStep);
+        MiniRow.ToolTip = tipParts.Count > 0 ? string.Join('\n', tipParts) : null;
+
+        MiniMicRing.Visibility = _following is not null ? Visibility.Visible : Visibility.Collapsed;
+        MiniOrbCore.Fill = paused ? (Brush)FindResource("Quiet") : (Brush)FindResource("Amber");
+        bool pulse = _miniMode && _working && !paused && SystemParameters.ClientAreaAnimation;
+        MiniOrbHalo.BeginAnimation(OpacityProperty, pulse
+            ? new DoubleAnimation(1.0, 0.25, TimeSpan.FromMilliseconds(800)) { AutoReverse = true, RepeatBehavior = RepeatBehavior.Forever }
+            : null);
+        if (!pulse) MiniOrbHalo.Opacity = paused ? 0.25 : 0.8;
+    }
+
+    private void OnBarMouseEnter(object sender, MouseEventArgs e)
+    {
+        _collapseTimer.Stop();
+        if (_working && _miniMode) SetHoverExpanded(true);
+    }
+
+    private void OnBarMouseLeave(object sender, MouseEventArgs e)
+    {
+        if (_working && _hoverExpanded) _collapseTimer.Start();
     }
 
     private void ShowStatus(string text, string facts)
@@ -643,12 +752,13 @@ public partial class BarWindow : Window, IUserSurface
             var lines = question.Split('\n', 2);
             QuestionTitle.Text = lines[0];
             QuestionText.Text = lines.Length > 1 ? lines[1] : "";
+            UpdateMiniMode();
             Motion.Reveal(QuestionPanel, true);
             ShowFacts();
             System.Media.SystemSounds.Exclamation.Play();
         });
         try { return await answer.Task.WaitAsync(ct); }
-        finally { await Dispatcher.InvokeAsync(() => { _question = null; ExpectHand(); Motion.Reveal(QuestionPanel, false); }); }
+        finally { await Dispatcher.InvokeAsync(() => { _question = null; ExpectHand(); Motion.Reveal(QuestionPanel, false); UpdateMiniMode(); }); }
     }
 
     /// <summary>A Tab pressed while typing elsewhere must not approve a question that has only just appeared.</summary>

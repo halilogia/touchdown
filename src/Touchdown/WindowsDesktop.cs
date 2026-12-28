@@ -18,18 +18,39 @@ public interface IUserSurface
 }
 
 /// <summary>The screen of this PC: looks, waits and acts on it across single or multiple monitors.</summary>
-public sealed class WindowsDesktop(IUserSurface user, ActionSpeed speed = ActionSpeed.Balanced, string monitor = AppSettings.ActiveMonitor) : IDesktop
+public sealed class WindowsDesktop(IUserSurface user, ActionSpeed speed = ActionSpeed.Balanced, string monitor = AppSettings.ActiveMonitor, bool fastCapture = false) : IDesktop
 {
-    private const int PictureWidth = 1280;
+    internal const int DefaultPictureWidth = 1280, FastPictureWidth = 1024;
+    internal const long DefaultJpegQuality = 85L, FastJpegQuality = 75L;
+    internal const int DefaultElementTimeoutMs = 900, FastElementTimeoutMs = 350;
     private const int LongestHold = 5000; // milliseconds a key or button may stay down
     private readonly Pace _pace = Pace.Of(speed);
     private static readonly ImageCodecInfo Jpeg = ImageCodecInfo.GetImageEncoders().First(c => c.FormatID == ImageFormat.Jpeg.Guid);
 
     /// <summary>The screen as the model last saw it, the starting point for waiting.</summary>
     private Bitmap? _seen;
+    private byte[]? _seenGrey;
     private ScreenView? _drawnOn;
     private Rectangle _bounds = System.Windows.Forms.Screen.PrimaryScreen!.Bounds;
     private int? _monitorOverride;
+
+    internal static (int Width, long JpegQuality, InterpolationMode Interpolation, int ElementTimeoutMs) CaptureProfile(bool fastCapture) =>
+        fastCapture
+            ? (FastPictureWidth, FastJpegQuality, InterpolationMode.Bilinear, FastElementTimeoutMs)
+            : (DefaultPictureWidth, DefaultJpegQuality, InterpolationMode.HighQualityBicubic, DefaultElementTimeoutMs);
+
+    internal static (TimeSpan Limit, TimeSpan Quiet, int IntervalMs) SettleTimings(ActionSpeed speed, bool fastCapture) => (speed, fastCapture) switch
+    {
+        (ActionSpeed.Fast, true) => (TimeSpan.FromMilliseconds(220), TimeSpan.FromMilliseconds(45), 25),
+        (ActionSpeed.Fast, false) or (_, true) => (TimeSpan.FromMilliseconds(280), TimeSpan.FromMilliseconds(60), 30),
+        (ActionSpeed.Deliberate, false) => (TimeSpan.FromMilliseconds(650), TimeSpan.FromMilliseconds(180), 50),
+        _ => (TimeSpan.FromMilliseconds(450), TimeSpan.FromMilliseconds(100), 40)
+    };
+
+    internal static (TimeSpan PageRest, TimeSpan ReplyRest, int PageIntervalMs, int ReplyIntervalMs) WatchTimings(ActionSpeed speed, bool fastCapture) =>
+        fastCapture || speed == ActionSpeed.Fast
+            ? (TimeSpan.FromMilliseconds(350), TimeSpan.FromMilliseconds(160), 60, 50)
+            : (TimeSpan.FromMilliseconds(600), TimeSpan.FromMilliseconds(250), 120, 80);
 
     public async Task<ScreenView> LookAsync(CancellationToken ct)
     {
@@ -43,25 +64,30 @@ public sealed class WindowsDesktop(IUserSurface user, ActionSpeed speed = Action
         var current = Monitors.Resolve(all, monitor, _monitorOverride, activeCenter, cursor);
         _bounds = current.Bounds;
 
-        double scale = Math.Min(1.0, (double)PictureWidth / _bounds.Width);
+        var profile = CaptureProfile(fastCapture);
+        double scale = Math.Min(1.0, (double)profile.Width / _bounds.Width);
         int width = (int)(_bounds.Width * scale), height = (int)(_bounds.Height * scale);
-        var elements = ElementReader.ReadAsync(window, width, height, scale, ct, _bounds.X, _bounds.Y);
+        var elements = ElementReader.ReadAsync(window, width, height, scale, ct, _bounds.X, _bounds.Y, profile.ElementTimeoutMs);
         _seen?.Dispose();
+        _seenGrey = null;
         _seen = Capture(_bounds);
-        var picture = Picture(_seen, width, height);
+        var picture = Picture(_seen, width, height, profile.JpegQuality, profile.Interpolation);
         return new ScreenView(picture, width, height, $"{Native.WindowTitle(window)} ({Native.ProcessName(window)})", await elements, Monitors.Describe(all, current));
     }
 
-    public Task SettleAsync(CancellationToken ct) =>
-        ScreenWatch.WaitAsync(() => Grey(_bounds), TimeSpan.FromMilliseconds(500), TimeSpan.FromMilliseconds(150), ct, intervalMs: 50);
+    public Task SettleAsync(CancellationToken ct)
+    {
+        var (limit, rest, intervalMs) = SettleTimings(speed, fastCapture);
+        return ScreenWatch.WaitAsync(() => Grey(_bounds), limit, rest, ct, intervalMs: intervalMs, seen: Seen(_bounds));
+    }
 
     public Task<bool> WaitForChangeAsync(Region? region, ScreenView view, bool afterActions, bool forReply, TimeSpan limit, CancellationToken ct)
     {
         var area = OnScreen(region, view);
-        var rest = TimeSpan.FromMilliseconds(250);
+        var (pageRest, replyRest, pageIntervalMs, replyIntervalMs) = WatchTimings(speed, fastCapture);
         return afterActions && forReply
-            ? ScreenWatch.WaitForReplyAsync(() => Grey(area), limit, rest, ct, Seen(area), intervalMs: 80)
-            : ScreenWatch.WaitAsync(() => Grey(area), limit, afterActions ? TimeSpan.FromMilliseconds(600) : rest, ct, seen: Seen(area));
+            ? ScreenWatch.WaitForReplyAsync(() => Grey(area), limit, replyRest, ct, Seen(area), intervalMs: replyIntervalMs)
+            : ScreenWatch.WaitAsync(() => Grey(area), limit, afterActions ? pageRest : replyRest, ct, intervalMs: pageIntervalMs, seen: Seen(area));
     }
 
     public bool ChangedSinceLook(Region region, ScreenView view)
@@ -94,6 +120,7 @@ public sealed class WindowsDesktop(IUserSurface user, ActionSpeed speed = Action
     private byte[]? Seen(Rectangle area)
     {
         if (_seen is null || _seen.Size != _bounds.Size) return null;
+        if (area == _bounds) return _seenGrey ??= Grey(_seen, new Rectangle(Point.Empty, _seen.Size));
         area.Offset(-_bounds.X, -_bounds.Y);
         return Grey(_seen, area);
     }
@@ -264,12 +291,12 @@ public sealed class WindowsDesktop(IUserSurface user, ActionSpeed speed = Action
         return new(true, "");
     }
 
-    private static byte[] Picture(Bitmap screen, int width, int height)
+    private static byte[] Picture(Bitmap screen, int width, int height, long jpegQuality, InterpolationMode interpolation)
     {
-        using var small = Shrink(screen, new Rectangle(Point.Empty, screen.Size), width, height, InterpolationMode.HighQualityBicubic);
+        using var small = Shrink(screen, new Rectangle(Point.Empty, screen.Size), width, height, interpolation);
         using var stream = new MemoryStream();
         using var quality = new EncoderParameters(1);
-        quality.Param[0] = new EncoderParameter(Encoder.Quality, 85L);
+        quality.Param[0] = new EncoderParameter(Encoder.Quality, jpegQuality);
         small.Save(stream, Jpeg, quality);
         return stream.ToArray();
     }

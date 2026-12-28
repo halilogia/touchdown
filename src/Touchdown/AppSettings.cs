@@ -4,7 +4,7 @@ namespace Touchdown;
 
 /// <summary>Choices kept between starts. The key is not here; see <see cref="KeyStore"/>.</summary>
 public sealed record AppSettings(string Model = "anthropic/claude-haiku-5.5", double Budget = 0.50, bool KeepPictures = false, string Shortcut = AppSettings.OwnShortcut, string? Language = null, string? Speech = null, bool QuickSteps = true,
-    ActionSpeed Speed = ActionSpeed.Balanced, string Instructions = "", bool Memory = true, bool PauseOnTouch = false, string Monitor = AppSettings.ActiveMonitor, bool SetupDone = false)
+    ActionSpeed Speed = ActionSpeed.Balanced, string Instructions = "", bool Memory = true, bool PauseOnTouch = false, string Monitor = AppSettings.ActiveMonitor, bool SetupDone = false, bool FastCapture = false)
 {
     public const string OwnShortcut = "Ctrl+Alt+Space", SkydiveShortcut = "Ctrl+Shift+Space";
     public const string ActiveMonitor = "active", PrimaryMonitor = "primary";
