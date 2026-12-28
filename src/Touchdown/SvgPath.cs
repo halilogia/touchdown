@@ -12,14 +12,19 @@ public static class SvgPath
     public sealed record CanvasBox(double Left, double Top, double Right, double Bottom);
 
     private const int MaxStrokes = 120;
+    private const int MaxFillStrokes = 260;
     private const int MaxPointsPerStroke = 400;
     private const int MaxTotalPoints = 2500;
+    private const int MaxFillTotalPoints = 4500;
 
     public static IReadOnlyList<IReadOnlyList<(int X, int Y)>> Parse(
         string? d, CanvasBox? normalizedBox, int clampLeft, int clampTop, int clampRight, int clampBottom,
-        double directScale = 1.0, double stepPixels = 5.0)
+        double directScale = 1.0, double stepPixels = 5.0, int hatchSpacingPx = 0)
     {
         if (string.IsNullOrWhiteSpace(d)) return [];
+
+        int maxStrokes = hatchSpacingPx > 0 ? MaxFillStrokes : MaxStrokes;
+        int maxTotalPoints = hatchSpacingPx > 0 ? MaxFillTotalPoints : MaxTotalPoints;
 
         bool boxed = normalizedBox is { } b && b.Right > b.Left && b.Bottom > b.Top;
         double scale = directScale;
@@ -46,19 +51,27 @@ public static class SvgPath
             Math.Clamp((int)Math.Round(sy), minY, maxY));
 
         var strokes = new List<IReadOnlyList<(int X, int Y)>>();
+        var closedPolygons = hatchSpacingPx > 0 ? new List<List<(int X, int Y)>>() : null;
         List<(int X, int Y)>? current = null;
+        bool currentClosed = false;
         int totalPoints = 0;
 
         void Flush()
         {
-            if (current is { Count: > 0 } && strokes.Count < MaxStrokes)
+            if (current is { Count: > 0 } && strokes.Count < maxStrokes)
+            {
                 strokes.Add(current);
+                if (closedPolygons is not null && current.Count >= 3 &&
+                    (currentClosed || (current.Count >= 4 && double.Hypot(current[^1].X - current[0].X, current[^1].Y - current[0].Y) <= 4.0)))
+                    closedPolygons.Add(current);
+            }
             current = null;
+            currentClosed = false;
         }
 
         void AddScreenPoint(double sx, double sy)
         {
-            if (current is null || strokes.Count >= MaxStrokes || current.Count >= MaxPointsPerStroke || totalPoints >= MaxTotalPoints)
+            if (current is null || strokes.Count >= maxStrokes || current.Count >= MaxPointsPerStroke || totalPoints >= maxTotalPoints)
                 return;
             var pt = ClampPoint(sx, sy);
             if (current.Count > 0 && current[^1] == pt) return;
@@ -174,7 +187,7 @@ public static class SvgPath
         double lastCtrlX = 0, lastCtrlY = 0;
         char cmd = '\0', prevCmd = '\0';
 
-        while (!reader.End && strokes.Count < MaxStrokes && totalPoints < MaxTotalPoints)
+        while (!reader.End && strokes.Count < maxStrokes && totalPoints < maxTotalPoints)
         {
             reader.SkipSeparators();
             if (reader.End) break;
@@ -288,7 +301,10 @@ public static class SvgPath
 
                 case 'Z':
                     if (current is { Count: > 0 })
+                    {
                         AddLine(x, y, startX, startY);
+                        currentClosed = true;
+                    }
                     (x, y) = (startX, startY);
                     prevCmd = cmd;
                     cmd = '\0';
@@ -301,7 +317,63 @@ public static class SvgPath
         }
 
         Flush();
+        if (closedPolygons is { Count: > 0 })
+        {
+            int spacing = Math.Clamp(hatchSpacingPx, 3, 24);
+            foreach (var polygon in closedPolygons)
+                AppendScanlineFill(strokes, polygon, spacing, minX, minY, maxX, maxY, ref totalPoints, maxStrokes, maxTotalPoints);
+        }
         return strokes;
+    }
+
+    private static void AppendScanlineFill(
+        List<IReadOnlyList<(int X, int Y)>> strokes, List<(int X, int Y)> polygon, int spacing,
+        int minX, int minY, int maxX, int maxY, ref int totalPoints, int maxStrokes, int maxTotalPoints)
+    {
+        int polyMinY = polygon[0].Y, polyMaxY = polygon[0].Y;
+        for (int i = 1; i < polygon.Count; i++)
+        {
+            if (polygon[i].Y < polyMinY) polyMinY = polygon[i].Y;
+            if (polygon[i].Y > polyMaxY) polyMaxY = polygon[i].Y;
+        }
+        var intersections = new List<double>();
+        for (int row = 0, y = polyMinY + spacing / 2; y <= polyMaxY - spacing / 2 && strokes.Count < maxStrokes && totalPoints < maxTotalPoints; y += spacing, row++)
+        {
+            if (y < minY || y > maxY) continue;
+            intersections.Clear();
+            double scanY = y + 0.5;
+            for (int i = 0; i < polygon.Count; i++)
+            {
+                var a = polygon[i];
+                var b = polygon[(i + 1) % polygon.Count];
+                if ((a.Y <= scanY && b.Y > scanY) || (b.Y <= scanY && a.Y > scanY))
+                    intersections.Add(a.X + (scanY - a.Y) * (b.X - a.X) / (b.Y - a.Y));
+            }
+            if (intersections.Count < 2) continue;
+            intersections.Sort();
+            bool reverse = (row & 1) == 1;
+            int pairCount = intersections.Count / 2;
+            for (int p = 0; p < pairCount && strokes.Count < maxStrokes && totalPoints < maxTotalPoints; p++)
+            {
+                int idx = reverse ? (pairCount - 1 - p) * 2 : p * 2;
+                int x0 = Math.Clamp((int)Math.Ceiling(intersections[idx]) + 1, minX, maxX);
+                int x1 = Math.Clamp((int)Math.Floor(intersections[idx + 1]) - 1, minX, maxX);
+                if (x1 - x0 < 2) continue;
+                int startX = reverse ? x1 : x0;
+                int endX = reverse ? x0 : x1;
+                int steps = Math.Clamp((int)Math.Ceiling(Math.Abs(endX - startX) / 12.0), 1, 60);
+                var span = new List<(int X, int Y)>(steps + 1);
+                for (int s = 0; s <= steps && totalPoints < maxTotalPoints; s++)
+                {
+                    int px = (int)Math.Round(startX + (endX - startX) * (double)s / steps);
+                    var pt = (px, y);
+                    if (span.Count > 0 && span[^1] == pt) continue;
+                    span.Add(pt);
+                    totalPoints++;
+                }
+                if (span.Count >= 2) strokes.Add(span);
+            }
+        }
     }
 
     private static void EnsureOpen(ref List<(int X, int Y)>? current, double x, double y,

@@ -187,7 +187,8 @@ public sealed class WindowsDesktop(IUserSurface user, ActionSpeed speed = Action
             SvgPath.CanvasBox? box = boxed
                 ? new(Bounds.X + action.X * back, Bounds.Y + action.Y * back, Bounds.X + action.X2 * back, Bounds.Y + action.Y2 * back)
                 : null;
-            var strokes = SvgPath.Parse(action.Text, box, Bounds.Left, Bounds.Top, Bounds.Right - 1, Bounds.Bottom - 1, back);
+            int hatch = action.Amount > 0 ? Math.Clamp(action.Amount, 3, 24) : 0;
+            var strokes = SvgPath.Parse(action.Text, box, Bounds.Left, Bounds.Top, Bounds.Right - 1, Bounds.Bottom - 1, back, hatchSpacingPx: hatch);
             if (strokes.Count == 0)
                 return new(false, "sketch text is not a valid SVG path; use M, L, H, V, Q, T, C, S, A, Z commands");
             using (user.StepAside())

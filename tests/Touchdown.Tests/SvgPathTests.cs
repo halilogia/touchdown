@@ -117,4 +117,47 @@ public class SvgPathTests
             """);
         Assert.Throws<FormatException>(() => PlanReader.ReadPlan(badDoc.RootElement));
     }
+
+    [Test]
+    public void ClosedShape_WithHatchFill_GeneratesInteriorAlternatingBrushStrokes()
+    {
+        var box = new SvgPath.CanvasBox(0, 0, 200, 200);
+        var strokes = SvgPath.Parse("M 20,20 H 80 V 80 H 20 Z", box, 0, 0, 500, 500, hatchSpacingPx: 8);
+        // 1 outline + ~15 horizontal scanlines inside [40..160]
+        Assert.That(strokes.Count, Is.GreaterThanOrEqualTo(12));
+        var fills = strokes.Skip(1).ToList();
+        Assert.That(fills.All(s => s.All(p => p.X is > 40 and < 160 && p.Y is > 40 and < 160)), Is.True);
+        // Consecutive rows alternate direction (serpentine brushwork)
+        Assert.That(fills[0][0].X < fills[0][^1].X, Is.True);
+        Assert.That(fills[1][0].X > fills[1][^1].X, Is.True);
+    }
+
+    [Test]
+    public void ConcaveClosedShape_WithHatchFill_SplitsScanlinesAcrossGap()
+    {
+        // U-shape: left pillar x=[10..30], right pillar x=[70..90], bottom bar y=[70..90]
+        var box = new SvgPath.CanvasBox(0, 0, 100, 100);
+        var strokes = SvgPath.Parse("M 10,10 H 30 V 70 H 70 V 10 H 90 V 90 H 10 Z", box, 0, 0, 500, 500, hatchSpacingPx: 10);
+        var fills = strokes.Skip(1).ToList();
+        // Rows crossing the top notch (y < 70) must produce 2 separate spans on the same y
+        var notchRows = fills.Where(s => s[0].Y < 65).GroupBy(s => s[0].Y).ToList();
+        Assert.That(notchRows, Is.Not.Empty);
+        Assert.That(notchRows.All(g => g.Count() == 2), Is.True, "concave notch must split into left and right fills");
+    }
+
+    [Test]
+    public void OpenStroke_WithHatchFill_DoesNotGenerateFillStrokes()
+    {
+        var box = new SvgPath.CanvasBox(0, 0, 200, 200);
+        var strokes = SvgPath.Parse("M 10,10 L 90,90", box, 0, 0, 500, 500, hatchSpacingPx: 6);
+        Assert.That(strokes, Has.Count.EqualTo(1));
+    }
+
+    [Test]
+    public void EffortPolicy_StaysAtMedium_WhenSketchMarksNextHard()
+    {
+        var policy = new EffortPolicy(quickSteps: true);
+        policy.Record("low", madeProgress: true, nextIsHard: true, nextNeedsThought: true);
+        Assert.That(policy.Next, Is.EqualTo("medium"));
+    }
 }

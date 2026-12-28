@@ -241,7 +241,8 @@ public sealed class TaskRunner(IModel model, IDesktop desktop, IRunLog log, Limi
 
                 log.Write("results", new { turn, results });
                 history.Add(plan, results);
-                effort.Record(used, (acted && !failed && !noEffect) || changed, plan.NextIsHard, plan.WaitForReply || plan.Actions.Any(a => a.Op is "scroll" or "sketch"));
+                bool sketched = plan.Actions.Any(a => a.Op == "sketch");
+                effort.Record(used, (acted && !failed && !noEffect) || changed, plan.NextIsHard || sketched, plan.WaitForReply || sketched || plan.Actions.Any(a => a.Op == "scroll"));
                 idle = acted || changed ? 0 : idle + 1;
                 watching = acted ? 0 : watching + 1;
 
@@ -333,7 +334,7 @@ public sealed class TaskRunner(IModel model, IDesktop desktop, IRunLog log, Limi
         "open_url" => $"open_url {a.Text}",
         "scroll" => $"scroll {a.Amount} at {a.X:0},{a.Y:0}",
         "drag" => $"drag {a.X:0},{a.Y:0} to {a.X2:0},{a.Y2:0}",
-        "sketch" => a.X2 > a.X && a.Y2 > a.Y ? $"sketch in {a.X:0},{a.Y:0}..{a.X2:0},{a.Y2:0}" : "sketch",
+        "sketch" => (a.X2 > a.X && a.Y2 > a.Y ? $"sketch in {a.X:0},{a.Y:0}..{a.X2:0},{a.Y2:0}" : "sketch") + (a.Amount > 0 ? $" (fill {a.Amount}px)" : ""),
         _ => a.Id is int id ? $"{a.Op} element {id}" : $"{a.Op} {a.X:0},{a.Y:0}"
     };
 }
