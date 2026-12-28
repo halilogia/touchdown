@@ -94,8 +94,10 @@ internal static class InputSender
 
     public static void Press(ushort[] keys)
     {
-        foreach (var key in keys) Key(key, '\0', 0);
-        foreach (var key in keys.Reverse()) Key(key, '\0', KeyUp);
+        var inputs = new Native.Input[keys.Length * 2];
+        for (int i = 0; i < keys.Length; i++) inputs[i] = MakeKey(keys[i], '\0', 0);
+        for (int i = 0; i < keys.Length; i++) inputs[keys.Length + i] = MakeKey(keys[keys.Length - 1 - i], '\0', KeyUp);
+        Send(inputs);
     }
 
     /// <summary>Holds keys down while something else is done, and always lets them go.</summary>
@@ -128,24 +130,56 @@ internal static class InputSender
         return (scan >> 8 & 1) != 0 ? [0x10, code] : [code];
     }
 
-    public static async Task TypeAsync(string text, Pace pace, CancellationToken ct)
+    public static async Task TypeAsync(string text, Pace pace, CancellationToken ct, string processName = "")
     {
-        foreach (var c in text.Replace("\r\n", "\n"))
+        if (ClipboardPaste.ShouldPaste(text, processName) &&
+            await ClipboardPaste.TryPasteAsync(text, () => PasteShortcutAsync(ct), pace, ct))
+            return;
+        await TypeByKeysAsync(text, pace, ct);
+    }
+
+    private static Task PasteShortcutAsync(CancellationToken ct) =>
+        HoldAsync([0x11], async () =>
         {
-            if (c == '\n') Press([0x0D]);
-            else { Key(0, c, Unicode); Key(0, c, Unicode | KeyUp); }
-            await Task.Delay(pace.LetterMs, ct);
+            await Task.Delay(15, ct);
+            Send(MakeKey(0x56, '\0', 0), MakeKey(0x56, '\0', KeyUp));
+            await Task.Delay(15, CancellationToken.None);
+        });
+
+    private static async Task TypeByKeysAsync(string text, Pace pace, CancellationToken ct)
+    {
+        var normalized = text.Replace("\r\n", "\n").Replace("\r", "\n");
+        int pause = Math.Max(pace.LetterMs, 10);
+        for (int i = 0; i < normalized.Length; i++)
+        {
+            Send(BuildUnicodeInputs(normalized, ref i));
+            await Task.Delay(pause, ct);
         }
+    }
+
+    /// <summary>Builds an atomic down/up input pair for one character (or four inputs for a UTF-16 surrogate pair).</summary>
+    internal static Native.Input[] BuildUnicodeInputs(string normalized, ref int index)
+    {
+        char c = normalized[index];
+        if (c == '\n') return [MakeKey(0x0D, '\0', 0), MakeKey(0x0D, '\0', KeyUp)];
+        if (char.IsHighSurrogate(c) && index + 1 < normalized.Length && char.IsLowSurrogate(normalized[index + 1]))
+        {
+            char low = normalized[++index];
+            return [MakeKey(0, c, Unicode), MakeKey(0, low, Unicode), MakeKey(0, low, Unicode | KeyUp), MakeKey(0, c, Unicode | KeyUp)];
+        }
+        return [MakeKey(0, c, Unicode), MakeKey(0, c, Unicode | KeyUp)];
     }
 
     private static void Mouse(uint flags, uint data = 0) =>
         Send(new Native.Input { type = 0, u = new() { mouse = new() { dwFlags = flags, mouseData = data } } });
 
-    private static void Key(ushort code, char letter, uint flags)
+    private static void Key(ushort code, char letter, uint flags) => Send(MakeKey(code, letter, flags));
+
+    private static Native.Input MakeKey(ushort code, char letter, uint flags)
     {
         if (code is >= 0x21 and <= 0x2E or 0x5B) flags |= Extended;
-        Send(new Native.Input { type = 1, u = new() { key = new() { wVk = code, wScan = letter, dwFlags = flags } } });
+        return new Native.Input { type = 1, u = new() { key = new() { wVk = code, wScan = letter, dwFlags = flags } } };
     }
 
-    private static void Send(Native.Input input) => Native.SendInput(1, [input], Marshal.SizeOf<Native.Input>());
+    private static void Send(params Native.Input[] inputs) => Native.SendInput((uint)inputs.Length, inputs, Marshal.SizeOf<Native.Input>());
 }

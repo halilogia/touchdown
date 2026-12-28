@@ -432,6 +432,55 @@ public class TaskRunnerTests
         Assert.That(InputSender.ParseKeys("nonsense"), Is.Null);
     }
 
+    [TestCase("a", "Notepad", false)]
+    [TestCase("ğ", "Notepad", true)]
+    [TestCase("—", "Notepad", true)]
+    [TestCase("YENİ ARAŞTIRMA — İki eklemli", "Notepad", true)]
+    [TestCase("notepad", "StartMenuExperienceHost", false)]
+    [TestCase("notepad", "SearchHost", false)]
+    [TestCase("line1\nline2", "SearchHost", true)]
+    public void ClipboardPaste_PolicyChoosesPasteForTextAndKeysForSingleAsciiOrStartSearch(string text, string process, bool paste) =>
+        Assert.That(ClipboardPaste.ShouldPaste(text, process), Is.EqualTo(paste));
+
+    [Test]
+    public void ClipboardPaste_NormalizesLineEndingsToCrLf() =>
+        Assert.That(ClipboardPaste.NormalizeForClipboard("\n\nA\r\nB\rC"), Is.EqualTo("\r\n\r\nA\r\nB\r\nC"));
+
+    [Test]
+    public void UnicodeInputs_PairDownAndUpAtomically_IncludingSurrogates()
+    {
+        int i = 0;
+        var turkish = InputSender.BuildUnicodeInputs("ğ", ref i);
+        Assert.That(turkish, Has.Length.EqualTo(2));
+        Assert.That(turkish[0].u.key.wScan, Is.EqualTo((ushort)'ğ'));
+        Assert.That(turkish[1].u.key.dwFlags & 2u, Is.EqualTo(2u));
+
+        i = 0;
+        var newline = InputSender.BuildUnicodeInputs("\n", ref i);
+        Assert.That(newline, Has.Length.EqualTo(2));
+        Assert.That(newline[0].u.key.wVk, Is.EqualTo((ushort)0x0D));
+
+        i = 0;
+        var emoji = InputSender.BuildUnicodeInputs("🚀", ref i);
+        Assert.That(emoji, Has.Length.EqualTo(4));
+        Assert.That(i, Is.EqualTo(1));
+    }
+
+    [Test]
+    public async Task ClipboardPaste_SetsNormalizedTextDuringPaste_AndRestoresPrevious()
+    {
+        var before = ClipboardPaste.ReadUnicodeText();
+        string? seenDuringPaste = null;
+        bool pasted = await ClipboardPaste.TryPasteAsync("YENİ ARAŞTIRMA — İki\nsatır", () =>
+        {
+            seenDuringPaste = ClipboardPaste.ReadUnicodeText();
+            return Task.CompletedTask;
+        }, Pace.Of(ActionSpeed.Fast), default);
+        Assert.That(pasted, Is.True);
+        Assert.That(seenDuringPaste, Is.EqualTo("YENİ ARAŞTIRMA — İki\r\nsatır"));
+        Assert.That(ClipboardPaste.ReadUnicodeText(), Is.EqualTo(before));
+    }
+
     [Test]
     public async Task ScreenWatch_ReturnsOnlyAfterAChangeComesToRest()
     {

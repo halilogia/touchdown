@@ -148,13 +148,18 @@ public sealed class WindowsDesktop(IUserSurface user, ActionSpeed speed = Action
         if (text.Length == 0) return new(false, "text is empty");
         var focused = await ElementReader.FocusedAsync(ct);
 
+        var process = Native.ProcessName(Native.GetForegroundWindow());
         if (action.Op == "type")
         {
             if (focused?.Password == true) return new(false, "this is a password field; only the user types there");
             bool sends = text.Contains('\n') && SafetyRules.SendsOnEnter(focused?.Name);
             if ((action.Risky || sends) && !await user.AskAsync(T("Şu metin yazılsın mı?", "Type this text?") + $"\n{text}", ct)) return Refused;
             if (action.Amount > 0) await InputSender.PlayAsync(text, Math.Clamp(action.Amount, 30, 2000), ct);
-            else await InputSender.TypeAsync(text, _pace, ct);
+            else
+            {
+                await InputSender.TypeAsync(text, _pace, ct, process);
+                await Task.Delay(_pace.Of(40), ct);
+            }
             return new(true, "");
         }
 
