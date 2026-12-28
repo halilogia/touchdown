@@ -1,7 +1,7 @@
 <Window x:Class="Touchdown.UI.SettingsWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Icon="/Touchdown;component/touchdown.ico" Width="680" Height="510" WindowStyle="None" ResizeMode="NoResize"
+        Icon="/Touchdown;component/touchdown.ico" Width="680" Height="575" WindowStyle="None" ResizeMode="NoResize"
         AllowsTransparency="True" Background="Transparent" Topmost="True" ShowInTaskbar="False"
         FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="14" Foreground="#F3F1EC" TextOptions.TextFormattingMode="Display">
     <Window.Resources>
@@ -30,7 +30,7 @@
                 <Grid>
                     <StackPanel x:Name="GeneralPanel" Visibility="Collapsed">
                         <TextBlock x:Name="LanguageLabel" Margin="0,0,0,8"/>
-                        <StackPanel Orientation="Horizontal" Margin="0,0,0,22">
+                        <StackPanel Orientation="Horizontal" Margin="0,0,0,14">
                             <RadioButton x:Name="TurkishChoice" GroupName="Language" Style="{StaticResource Pill}" Content="Türkçe"/>
                             <RadioButton x:Name="EnglishChoice" GroupName="Language" Style="{StaticResource Pill}" Content="English"/>
                         </StackPanel>
@@ -39,13 +39,15 @@
                             <RadioButton x:Name="OwnShortcut" GroupName="Shortcut" Style="{StaticResource Pill}" HorizontalAlignment="Left" Margin="0,0,0,8"/>
                             <RadioButton x:Name="SkydiveShortcut" GroupName="Shortcut" Style="{StaticResource Pill}" HorizontalAlignment="Left"/>
                         </StackPanel>
-                        <TextBlock x:Name="SpeedLabel" Margin="0,22,0,8"/>
+                        <TextBlock x:Name="SpeedLabel" Margin="0,14,0,8"/>
                         <StackPanel Orientation="Horizontal">
                             <RadioButton x:Name="DeliberateChoice" GroupName="Speed" Style="{StaticResource Pill}"/>
                             <RadioButton x:Name="BalancedChoice" GroupName="Speed" Style="{StaticResource Pill}"/>
                             <RadioButton x:Name="FastChoice" GroupName="Speed" Style="{StaticResource Pill}"/>
                         </StackPanel>
-                        <CheckBox x:Name="PauseOnTouchBox" Margin="0,18,0,0"/>
+                        <TextBlock x:Name="MonitorLabel" Margin="0,14,0,8"/>
+                        <WrapPanel x:Name="MonitorChoices"/>
+                        <CheckBox x:Name="PauseOnTouchBox" Margin="0,12,0,0"/>
                     </StackPanel>
 
                     <StackPanel x:Name="PersonalPanel" Visibility="Collapsed">

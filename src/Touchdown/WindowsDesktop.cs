@@ -17,8 +17,8 @@ public interface IUserSurface
     void ClearDrawings();
 }
 
-/// <summary>The main screen of this PC: looks, waits and acts on it.</summary>
-public sealed class WindowsDesktop(IUserSurface user, ActionSpeed speed = ActionSpeed.Balanced) : IDesktop
+/// <summary>The screen of this PC: looks, waits and acts on it across single or multiple monitors.</summary>
+public sealed class WindowsDesktop(IUserSurface user, ActionSpeed speed = ActionSpeed.Balanced, string monitor = AppSettings.ActiveMonitor) : IDesktop
 {
     private const int PictureWidth = 1280;
     private const int LongestHold = 5000; // milliseconds a key or button may stay down
@@ -28,24 +28,32 @@ public sealed class WindowsDesktop(IUserSurface user, ActionSpeed speed = Action
     /// <summary>The screen as the model last saw it, the starting point for waiting.</summary>
     private Bitmap? _seen;
     private ScreenView? _drawnOn;
-
-    private static Rectangle Bounds => System.Windows.Forms.Screen.PrimaryScreen!.Bounds;
+    private Rectangle _bounds = System.Windows.Forms.Screen.PrimaryScreen!.Bounds;
+    private int? _monitorOverride;
 
     public async Task<ScreenView> LookAsync(CancellationToken ct)
     {
-        var bounds = Bounds;
-        double scale = Math.Min(1.0, (double)PictureWidth / bounds.Width);
-        int width = (int)(bounds.Width * scale), height = (int)(bounds.Height * scale);
         var window = Native.GetForegroundWindow();
-        var elements = ElementReader.ReadAsync(window, width, height, scale, ct);
+        Point? activeCenter = window != IntPtr.Zero && !Native.IsOwnWindow(window) &&
+            Native.GetWindowRect(window, out var r) && r.Right > r.Left && r.Bottom > r.Top
+            ? new Point((r.Left + r.Right) / 2, (r.Top + r.Bottom) / 2)
+            : null;
+        Point? cursor = Native.GetCursorPos(out var cur) ? new Point(cur.X, cur.Y) : null;
+        var all = Monitors.All();
+        var current = Monitors.Resolve(all, monitor, _monitorOverride, activeCenter, cursor);
+        _bounds = current.Bounds;
+
+        double scale = Math.Min(1.0, (double)PictureWidth / _bounds.Width);
+        int width = (int)(_bounds.Width * scale), height = (int)(_bounds.Height * scale);
+        var elements = ElementReader.ReadAsync(window, width, height, scale, ct, _bounds.X, _bounds.Y);
         _seen?.Dispose();
-        _seen = Capture(bounds);
+        _seen = Capture(_bounds);
         var picture = Picture(_seen, width, height);
-        return new ScreenView(picture, width, height, $"{Native.WindowTitle(window)} ({Native.ProcessName(window)})", await elements);
+        return new ScreenView(picture, width, height, $"{Native.WindowTitle(window)} ({Native.ProcessName(window)})", await elements, Monitors.Describe(all, current));
     }
 
     public Task SettleAsync(CancellationToken ct) =>
-        ScreenWatch.WaitAsync(() => Grey(Bounds), TimeSpan.FromMilliseconds(500), TimeSpan.FromMilliseconds(150), ct, intervalMs: 50);
+        ScreenWatch.WaitAsync(() => Grey(_bounds), TimeSpan.FromMilliseconds(500), TimeSpan.FromMilliseconds(150), ct, intervalMs: 50);
 
     public Task<bool> WaitForChangeAsync(Region? region, ScreenView view, bool afterActions, bool forReply, TimeSpan limit, CancellationToken ct)
     {
@@ -69,24 +77,24 @@ public sealed class WindowsDesktop(IUserSurface user, ActionSpeed speed = Action
             var element = view.Elements.FirstOrDefault(e => e.Id == a.Id);
             double x = element?.X ?? a.X, y = element?.Y ?? a.Y;
             var area = OnScreen(new Region(x - 20, y - 20, 40, 40), view);
-            if (area != Bounds && Seen(area) is { } seen && ScreenWatch.Differs(seen, Grey(area), ScreenWatch.ReplacedCells)) return true;
+            if (area != _bounds && Seen(area) is { } seen && ScreenWatch.Differs(seen, Grey(area), ScreenWatch.ReplacedCells)) return true;
         }
         return false;
     }
 
-    private static Rectangle OnScreen(Region? region, ScreenView view)
+    private Rectangle OnScreen(Region? region, ScreenView view)
     {
-        if (region is null) return Bounds;
-        double back = (double)Bounds.Width / view.Width;
-        var asked = new Rectangle((int)(region.X * back), (int)(region.Y * back), (int)(region.Width * back), (int)(region.Height * back));
-        asked.Intersect(Bounds);
-        return asked.Width >= 40 && asked.Height >= 40 ? asked : Bounds;
+        if (region is null) return _bounds;
+        double back = (double)_bounds.Width / view.Width;
+        var asked = new Rectangle(_bounds.X + (int)(region.X * back), _bounds.Y + (int)(region.Y * back), (int)(region.Width * back), (int)(region.Height * back));
+        asked.Intersect(_bounds);
+        return asked.Width >= 40 && asked.Height >= 40 ? asked : _bounds;
     }
 
     private byte[]? Seen(Rectangle area)
     {
-        if (_seen is null || _seen.Size != Bounds.Size) return null;
-        area.Offset(-Bounds.X, -Bounds.Y);
+        if (_seen is null || _seen.Size != _bounds.Size) return null;
+        area.Offset(-_bounds.X, -_bounds.Y);
         return Grey(_seen, area);
     }
 
@@ -94,6 +102,15 @@ public sealed class WindowsDesktop(IUserSurface user, ActionSpeed speed = Action
     {
         if (Drawing.IsKind(action.Op)) return Draw(action, view);
         if (action.Op == "clear") { user.ClearDrawings(); return new(true, ""); }
+        if (action.Op == "monitor")
+        {
+            var all = Monitors.All();
+            if (action.Amount < 1 || action.Amount > all.Count)
+                return new(false, $"there are {all.Count} monitors (1 to {all.Count})");
+            _monitorOverride = action.Amount;
+            _bounds = all[action.Amount - 1].Bounds;
+            return new(true, "");
+        }
         if (action.Op == "pause")
         {
             await Task.Delay(Math.Clamp(action.Amount, 50, 3000), ct);
@@ -132,11 +149,11 @@ public sealed class WindowsDesktop(IUserSurface user, ActionSpeed speed = Action
         if (Outside(x, y) || (action.Op is "arrow" or "box" or "circle" && Outside(x2, y2))) return new(false, "the point is outside the screenshot");
         var text = (action.Text ?? "").Trim();
         if (text.Length == 0 && action.Op == "bubble") return new(false, "text is empty");
-        double back = (double)Bounds.Width / view.Width;
+        double back = (double)_bounds.Width / view.Width;
         // New drawings replace those of an earlier turn. Otherwise they stay for their reading time, also while the work goes on.
         if (_drawnOn != view) user.ClearDrawings();
         _drawnOn = view;
-        user.Draw(new Drawing(action.Op, x * back, y * back, x2 * back, y2 * back, text.Length > 600 ? text[..600] + "…" : text, action.Color));
+        user.Draw(new Drawing(action.Op, _bounds.X + x * back, _bounds.Y + y * back, _bounds.X + x2 * back, _bounds.Y + y2 * back, text.Length > 600 ? text[..600] + "…" : text, action.Color));
         return new(true, "");
     }
 
@@ -177,7 +194,7 @@ public sealed class WindowsDesktop(IUserSurface user, ActionSpeed speed = Action
 
     private async Task<ActionResult> MouseAsync(AgentAction action, ScreenView view, CancellationToken ct)
     {
-        double back = (double)Bounds.Width / view.Width;
+        double back = (double)_bounds.Width / view.Width;
         if (action.Op == "sketch")
         {
             if (string.IsNullOrWhiteSpace(action.Text)) return new(false, "sketch text is empty");
@@ -185,10 +202,10 @@ public sealed class WindowsDesktop(IUserSurface user, ActionSpeed speed = Action
             if (boxed && (action.X < 0 || action.Y < 0 || action.X2 > view.Width || action.Y2 > view.Height))
                 return new(false, "the sketch box is outside the screenshot");
             SvgPath.CanvasBox? box = boxed
-                ? new(Bounds.X + action.X * back, Bounds.Y + action.Y * back, Bounds.X + action.X2 * back, Bounds.Y + action.Y2 * back)
+                ? new(_bounds.X + action.X * back, _bounds.Y + action.Y * back, _bounds.X + action.X2 * back, _bounds.Y + action.Y2 * back)
                 : null;
             int hatch = action.Amount > 0 ? Math.Clamp(action.Amount, 3, 24) : 0;
-            var strokes = SvgPath.Parse(action.Text, box, Bounds.Left, Bounds.Top, Bounds.Right - 1, Bounds.Bottom - 1, back, hatchSpacingPx: hatch);
+            var strokes = SvgPath.Parse(action.Text, box, _bounds.Left, _bounds.Top, _bounds.Right - 1, _bounds.Bottom - 1, back, hatchSpacingPx: hatch);
             if (strokes.Count == 0)
                 return new(false, "sketch text is not a valid SVG path; use M, L, H, V, Q, T, C, S, A, Z commands");
             using (user.StepAside())
@@ -213,7 +230,7 @@ public sealed class WindowsDesktop(IUserSurface user, ActionSpeed speed = Action
         }
         if (x < 0 || y < 0 || x >= view.Width || y >= view.Height) return new(false, "the point is outside the screenshot");
 
-        int px = (int)(x * back), py = (int)(y * back);
+        int px = _bounds.X + (int)(x * back), py = _bounds.Y + (int)(y * back);
         ushort[] held = [];
         if (action.IsClick || action.Op == "drag")
         {
@@ -222,7 +239,7 @@ public sealed class WindowsDesktop(IUserSurface user, ActionSpeed speed = Action
             string? name;
             using (user.StepAside())
             {
-                if (SafetyRules.IsPasswordManager(Native.ProcessName(Native.WindowFromPoint(new() { X = Bounds.X + px, Y = Bounds.Y + py })))) return PasswordManager;
+                if (SafetyRules.IsPasswordManager(Native.ProcessName(Native.WindowFromPoint(new() { X = px, Y = py })))) return PasswordManager;
                 name = await ElementReader.NameAtAsync(px, py, ct) is { Length: > 0 } found ? found : listed;
             }
             bool risky = action.Risky || (action.Op != "right_click" && (SafetyRules.IsRiskyButton(name) || SafetyRules.IsRiskyButton(listed)));
@@ -239,7 +256,7 @@ public sealed class WindowsDesktop(IUserSurface user, ActionSpeed speed = Action
             case "scroll": await InputSender.ScrollAsync(px, py, action.Amount, ct, user.MovePointer); break;
             case "drag":
                 if (action.X2 < 0 || action.Y2 < 0 || action.X2 >= view.Width || action.Y2 >= view.Height) return new(false, "the drag ends outside the screenshot");
-                await InputSender.HoldAsync(held, () => InputSender.DragAsync(px, py, (int)(action.X2 * back), (int)(action.Y2 * back), _pace, ct, user.MovePointer, user.PointAt));
+                await InputSender.HoldAsync(held, () => InputSender.DragAsync(px, py, _bounds.X + (int)(action.X2 * back), _bounds.Y + (int)(action.Y2 * back), _pace, ct, user.MovePointer, user.PointAt));
                 break;
             default: return new(false, $"unknown op {action.Op}");
         }

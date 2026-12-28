@@ -76,7 +76,7 @@ Turkish: **Powered by mihu** ([turkish-stt-66m-v2](https://huggingface.co/mihuai
 
 ## Privacy and safety
 
-- While a task runs, **pictures of your main screen go to the model through OpenRouter**. Close private windows first.
+- While a task runs, **pictures of the active or selected screen go to the model through OpenRouter**. Close private windows first.
 - It asks before clicking buttons that send, delete, publish, buy or pay. This is a safety net, not a guarantee: a button without a readable name is caught only if the model marks it as risky.
 - It does not type into terminals or password fields, does not touch password managers, and it cannot press its own approval button.
 - A spoken "yes" allows a step, and it cannot tell whose voice it was. Turn the microphone off if other people are in the room.
@@ -105,7 +105,7 @@ dotnet test
 
 ## Limits
 
-Main screen only. It does not speak. Windows that run as administrator cannot be controlled.
+Works across multiple monitors (follows the active screen by default, or pick a specific monitor in Settings). It does not speak. Windows that run as administrator cannot be controlled.
 
 ## License
 

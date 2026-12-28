@@ -34,6 +34,7 @@ public sealed class OpenRouterModel(HttpClient http, string apiKey, string model
         - If a step did not have the expected effect, try another way instead of repeating it.
         - Give clicks and drags on controls a short `why`. In the next turn compare it with the screen. When you learn what a control really does, above all when it did something else than you wanted, put it into `controls` at once: how it looks and where it is, and what it does. That list stays when your notes change. Look into it before you click. An icon without words may not be what you think. A panel without a close button usually closes with the control that opened it.
         - To open a program: key win, type its name, key enter. To open a site: open_url (it opens the browser itself, do not start one first), only with an address you are sure of; otherwise search.
+        - When MONITORS lists more than one screen, the screenshot shows the one marked (showing); if the user refers to another screen, switch to it with `monitor` (`amount` = screen number).
         - Set `wait` in the same turn as your own step, the program then watches the screen for free: `page` only when your step opens or loads something, `other_side` whenever somebody else acts after you: after every move in a turn-based game, after a message in a chat. For `other_side` always give wait_region around the part that will change, such as the whole board.
         - In a turn-based game, such as chess, first check whose turn it is and what the last move was. If it is not your turn, send no actions and set wait to `other_side`. Before a move, check that the rules allow it and what the other side can do after it.
         - In a game you do not know, read its instructions page by page before you start; do not skip them. Then write into `notes`: how the game is won, the rules that matter and your strategy; put the controls it names into `controls`. Make the strategy concrete as soon as you have something to build on: what you are building towards, what is still missing for it, when you spend and when you save. Send new notes when that changes or the user corrects how you play. Leave out what changes every round, such as the cards on offer.
@@ -85,12 +86,12 @@ public sealed class OpenRouterModel(HttpClient http, string apiKey, string model
             "key":{"type":"string","description":"Short topic name, such as: user_name, project_folder, email_style."},
             "fact":{"type":"string","description":"One short sentence, or empty to forget."}},"required":["key","fact"]}},
           "actions":{"type":"array","items":{"type":"object","properties":{
-            "op":{"type":"string","enum":["click","double_click","right_click","middle_click","move","drag","sketch","scroll","type","key","open_url","pause","bubble","arrow","box","circle","clear"]},
+            "op":{"type":"string","enum":["click","double_click","right_click","middle_click","move","drag","sketch","scroll","type","key","open_url","monitor","pause","bubble","arrow","box","circle","clear"]},
             "id":{"type":"integer","description":"Element from the list, instead of x and y."},
             "x":{"type":"number"},"y":{"type":"number"},
             "x2":{"type":"number","description":"End of a drag or arrow, or the opposite corner of a box, circle, or sketch canvas region."},"y2":{"type":"number"},
             "text":{"type":"string","description":"Text for type, keys for key (enter, ctrl+l, win), address for open_url, SVG path d string for sketch (M, L, H, V, Q, T, C, S, A, Z; each M lifts the pen; 0..100 coords inside x,y..x2,y2 box), words for bubble, arrow, box and circle. click and drag: only keys to hold meanwhile (ctrl, shift, alt)."},
-            "amount":{"type":"integer","description":"scroll: notches, positive is down, one is about 100 pixels. pause: milliseconds, at most 3000. sketch: optional fill-hatch spacing in pixels (e.g. 5 to 10) to paint-fill every closed (Z) shape with real brush strokes without flood-fill leaks; omit or 0 for outlines only. type: ONLY for musical instruments and rhythm games (ms between notes, space = rest); omit for all words, normal text and typing tests. key and click: only for games, milliseconds to hold it down, at most 5000."},
+            "amount":{"type":"integer","description":"scroll: notches, positive is down, one is about 100 pixels. pause: milliseconds, at most 3000. monitor: 1-based screen number to switch to when MONITORS lists more than one screen. sketch: optional fill-hatch spacing in pixels (e.g. 5 to 10) to paint-fill every closed (Z) shape with real brush strokes without flood-fill leaks; omit or 0 for outlines only. type: ONLY for musical instruments and rhythm games (ms between notes, space = rest); omit for all words, normal text and typing tests. key and click: only for games, milliseconds to hold it down, at most 5000."},
             "why":{"type":"string","description":"For clicks and drags on controls: what it should do, 2 to 5 words, such as: close the list."},
             "color":{"type":"string","enum":["amber","red","green","blue","white"]},
             "risky":{"type":"boolean"}},"required":["op"]}},
@@ -162,6 +163,8 @@ public sealed class OpenRouterModel(HttpClient http, string apiKey, string model
     private static string Describe(ScreenView view)
     {
         var text = new StringBuilder($"SCREEN: {view.Width}x{view.Height}, front window: {view.Window}\n");
+        if (view.Monitors.Length > 0)
+            text.AppendLine($"MONITORS: {view.Monitors}");
         if (view.Elements.Count > 0)
             text.AppendLine("ELEMENTS (id kind \"name\" x,y):");
         foreach (var e in view.Elements)

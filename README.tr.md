@@ -68,7 +68,7 @@ Türkçe: **Powered by mihu** ([turkish-stt-66m-v2](https://huggingface.co/mihua
 
 ## Gizlilik ve güvenlik
 
-- İş sürerken **ana ekranının görüntüsü OpenRouter üzerinden modele gider**. Özel pencereleri önce kapat.
+- İş sürerken **aktif veya seçili ekranın görüntüsü OpenRouter üzerinden modele gider**. Özel pencereleri önce kapat.
 - Gönderme, silme, yayınlama, satın alma ve ödeme düğmelerinden önce sorar. Bu bir garanti değildir: adı okunamayan düğme yalnız model riskli derse yakalanır.
 - Terminale ve parola alanına yazmaz, parola yöneticilerine dokunmaz, kendi onay düğmesine basamaz.
 - Söylenen "evet" adıma izin verir ve kimin sesi olduğunu ayıramaz. Odada başkaları varsa mikrofonu kapat.
@@ -76,7 +76,7 @@ Türkçe: **Powered by mihu** ([turkish-stt-66m-v2](https://huggingface.co/mihua
 
 ## Sınırlar
 
-Yalnız ana ekran. Sesli cevap vermez. Yönetici olarak açılmış pencereler kullanılamaz.
+Çoklu monitör destekler (varsayılan olarak aktif ekranı izler, Ayarlar'dan belirli bir ekran seçilebilir). Sesli cevap vermez. Yönetici olarak açılmış pencereler kullanılamaz.
 
 ## Lisans
 

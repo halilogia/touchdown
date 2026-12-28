@@ -28,7 +28,7 @@ internal sealed class PointerRing : Window
         ShowActivated = false;
         ResizeMode = ResizeMode.NoResize;
         Width = Height = SizeDip;
-        Left = Top = -1000;
+        Left = Top = -32000;
         Opacity = 0;
 
         _ripple = new Ellipse
@@ -87,6 +87,13 @@ internal sealed class PointerRing : Window
         int offsetX = (int)Math.Round(TipOffset * dpi.DpiScaleX);
         int offsetY = (int)Math.Round(TipOffset * dpi.DpiScaleY);
         Native.SetWindowPos(_handle, -1, x - offsetX, y - offsetY, 0, 0, 0x1 | 0x10);
+        var after = VisualTreeHelper.GetDpi(this);
+        if (Math.Abs(after.DpiScaleX - dpi.DpiScaleX) > 0.01 || Math.Abs(after.DpiScaleY - dpi.DpiScaleY) > 0.01)
+        {
+            offsetX = (int)Math.Round(TipOffset * after.DpiScaleX);
+            offsetY = (int)Math.Round(TipOffset * after.DpiScaleY);
+            Native.SetWindowPos(_handle, -1, x - offsetX, y - offsetY, 0, 0, 0x1 | 0x10);
+        }
     }
 
     private static Brush Frozen(byte a, byte r, byte g, byte b) { var brush = new SolidColorBrush(Color.FromArgb(a, r, g, b)); brush.Freeze(); return brush; }

@@ -37,7 +37,7 @@ public sealed record Reply<T>(T Value, double Cost, double Seconds, int OutputTo
 
 public sealed record ScreenElement(int Id, string Kind, string Name, int X, int Y);
 
-public sealed record ScreenView(byte[] Jpeg, int Width, int Height, string Window, IReadOnlyList<ScreenElement> Elements);
+public sealed record ScreenView(byte[] Jpeg, int Width, int Height, string Window, IReadOnlyList<ScreenElement> Elements, string Monitors = "");
 
 public sealed record ActionResult(bool Ok, string Detail);
 

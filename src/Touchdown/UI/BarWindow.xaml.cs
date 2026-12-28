@@ -427,7 +427,7 @@ public partial class BarWindow : Window, IUserSurface
         try
         {
             await Task.Delay(300);
-            var runner = new TaskRunner(new OpenRouterModel(Http, key, _settings.Model), new WindowsDesktop(this, _settings.Speed), log,
+            var runner = new TaskRunner(new OpenRouterModel(Http, key, _settings.Model), new WindowsDesktop(this, _settings.Speed, _settings.Monitor), log,
                 new Limits(Dollars: _settings.Budget), p => Dispatcher.BeginInvoke(() => ShowProgress(p)))
                 {
                     QuickSteps = _settings.QuickSteps && OpenRouterModel.CanSkipThinking(_settings.Model), Instructions = _settings.Instructions,
@@ -746,8 +746,14 @@ public partial class BarWindow : Window, IUserSurface
         if (wasFollowing) SetFollowing(false);
         Motion.Reveal(StatusPanel, false);
         var window = new SettingsWindow(_settings, SetShortcut, problem, onForget: () => _session = new()) { Owner = this };
-        window.Left = Left + (ActualWidth - window.Width) / 2;
-        window.Top = Top + ActualHeight + 10;
+        double left = Left + (ActualWidth - window.Width) / 2;
+        double top = Top + ActualHeight + 10;
+        var work = System.Windows.Forms.Screen.FromHandle(_handle).WorkingArea;
+        var dpi = VisualTreeHelper.GetDpi(this);
+        double minX = work.Left / dpi.DpiScaleX + 8, maxX = Math.Max(minX, work.Right / dpi.DpiScaleX - window.Width - 8);
+        double minY = work.Top / dpi.DpiScaleY + 8, maxY = Math.Max(minY, work.Bottom / dpi.DpiScaleY - window.Height - 8);
+        window.Left = Math.Clamp(left, minX, maxX);
+        window.Top = Math.Clamp(top, minY, maxY);
         bool saved = window.ShowDialog() == true;
         _settingsOpen = false;
         if (saved)

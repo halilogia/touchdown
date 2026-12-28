@@ -17,8 +17,8 @@ internal static class ElementReader
         ControlType.MenuItem, ControlType.RadioButton, ControlType.TabItem, ControlType.TreeItem
     ];
 
-    public static async Task<IReadOnlyList<ScreenElement>> ReadAsync(IntPtr window, int width, int height, double scale, CancellationToken ct) =>
-        await Limited(() => Read(window, width, height, scale), 900, ct) ?? [];
+    public static async Task<IReadOnlyList<ScreenElement>> ReadAsync(IntPtr window, int width, int height, double scale, CancellationToken ct, int screenX = 0, int screenY = 0) =>
+        await Limited(() => Read(window, width, height, scale, screenX, screenY), 900, ct) ?? [];
 
     public static Task<string?> NameAtAsync(int x, int y, CancellationToken ct) =>
         Limited<string>(() => AutomationElement.FromPoint(new System.Windows.Point(x, y))?.Current.Name ?? "", 500, ct);
@@ -37,7 +37,10 @@ internal static class ElementReader
             : null!;
     }, 150, ct);
 
-    private static List<ScreenElement> Read(IntPtr window, int width, int height, double scale)
+    internal static (int X, int Y) ToViewPoint(double boxX, double boxY, double boxW, double boxH, int screenX, int screenY, double scale) =>
+        ((int)((boxX + boxW / 2 - screenX) * scale), (int)((boxY + boxH / 2 - screenY) * scale));
+
+    private static List<ScreenElement> Read(IntPtr window, int width, int height, double scale, int screenX, int screenY)
     {
         var request = new CacheRequest();
         request.Add(AutomationElement.NameProperty);
@@ -56,7 +59,7 @@ internal static class ElementReader
             var box = e.Cached.BoundingRectangle;
             var name = (e.Cached.Name ?? "").Replace('\n', ' ').Trim();
             if (box.IsEmpty || box.Width < 4 || box.Height < 4 || name.Length == 0) continue;
-            int x = (int)((box.X + box.Width / 2) * scale), y = (int)((box.Y + box.Height / 2) * scale);
+            var (x, y) = ToViewPoint(box.X, box.Y, box.Width, box.Height, screenX, screenY, scale);
             if (x < 0 || y < 0 || x >= width || y >= height) continue;
             var kind = e.Cached.ControlType.ProgrammaticName.Replace("ControlType.", "");
             list.Add(new ScreenElement(list.Count + 1, kind, name.Length > 80 ? name[..80] : name, x, y));

@@ -159,7 +159,7 @@ public static class PlanReader
     private static bool LacksTarget(JsonElement a) => Text(a, "op") switch
     {
         "click" or "double_click" or "right_click" or "middle_click" or "move" or "drag" => !IsNumber(a, "id") && !(IsNumber(a, "x") && IsNumber(a, "y")),
-        "scroll" => !IsNumber(a, "amount"),
+        "scroll" or "monitor" => !IsNumber(a, "amount"),
         "sketch" => string.IsNullOrWhiteSpace(Text(a, "text")),
         _ => false
     };

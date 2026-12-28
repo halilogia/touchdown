@@ -87,6 +87,8 @@ internal sealed class DrawingLayer : Window
 
     private List<Rect> Taken => [.. _notes.Select(n => n.Place)];
 
+    private System.Drawing.Rectangle _screen = System.Windows.Forms.Screen.PrimaryScreen!.Bounds;
+
     /// <summary>The user's mouse is on a text or moves one.</summary>
     public bool IsPointed
     {
@@ -95,10 +97,18 @@ internal sealed class DrawingLayer : Window
             if (_notes.Count == 0 || !IsVisible) return false;
             if (_notes.Any(n => n.Body.IsMouseCaptured)) return true;
             if (!Native.GetCursorPos(out var at)) return false;
-            var screen = System.Windows.Forms.Screen.PrimaryScreen!.Bounds;
-            double scale = VisualTreeHelper.GetDpi(this).DpiScaleX;
-            return _notes.Any(n => n.Place.Contains((at.X - screen.X) / scale, (at.Y - screen.Y) / scale));
+            var dpi = VisualTreeHelper.GetDpi(this);
+            return _notes.Any(n => n.Place.Contains((at.X - _screen.X) / dpi.DpiScaleX, (at.Y - _screen.Y) / dpi.DpiScaleY));
         }
+    }
+
+    private (System.Drawing.Rectangle Screen, double ScaleX, double ScaleY) PrepareFor(double physX, double physY)
+    {
+        _screen = System.Windows.Forms.Screen.FromPoint(new System.Drawing.Point((int)Math.Round(physX), (int)Math.Round(physY))).Bounds;
+        if (!IsVisible) Show();
+        Native.SetWindowPos(_handle, -1, _screen.X, _screen.Y, _screen.Width, _screen.Height, 0x10);
+        var dpi = VisualTreeHelper.GetDpi(this);
+        return (_screen, dpi.DpiScaleX, dpi.DpiScaleY);
     }
 
     /// <summary>The program itself is about to click, so nothing may be in the way. Can be called from any thread.</summary>
@@ -164,18 +174,13 @@ internal sealed class DrawingLayer : Window
     public void Stream(string text, double anchorX, double anchorY)
     {
         if (string.IsNullOrEmpty(text) || _streamClosedByUser) return;
-        var screen = System.Windows.Forms.Screen.PrimaryScreen!.Bounds;
-        if (!IsVisible) Show();
-        Native.SetWindowPos(_handle, -1, screen.X, screen.Y, screen.Width, screen.Height, 0x10);
-        double scale = VisualTreeHelper.GetDpi(this).DpiScaleX;
-        var area = new Size(screen.Width / scale, screen.Height / scale);
-        var target = new Point(anchorX / scale, anchorY / scale);
+        if (_streamNote is null) Clear();
+        var (screen, scaleX, scaleY) = PrepareFor(anchorX, anchorY);
+        var area = new Size(screen.Width / scaleX, screen.Height / scaleY);
+        var target = new Point((anchorX - screen.X) / scaleX, (anchorY - screen.Y) / scaleY);
 
         if (_streamNote is null)
         {
-            Clear();
-            if (!IsVisible) Show();
-            Native.SetWindowPos(_handle, -1, screen.X, screen.Y, screen.Width, screen.Height, 0x10);
             var body = Words(text, Amber, LongWidth);
             body.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
             var place = PlaceBubble(target, body.DesiredSize, area, Taken, _arrows);
@@ -198,10 +203,9 @@ internal sealed class DrawingLayer : Window
         if (_streamClosedByUser) { _streamClosedByUser = false; return; }
         if (_streamNote is not null)
         {
-            var screen = System.Windows.Forms.Screen.PrimaryScreen!.Bounds;
-            double scale = VisualTreeHelper.GetDpi(this).DpiScaleX;
-            var area = new Size(screen.Width / scale, screen.Height / scale);
-            var target = new Point(anchorX / scale, anchorY / scale);
+            var (screen, scaleX, scaleY) = PrepareFor(anchorX, anchorY);
+            var area = new Size(screen.Width / scaleX, screen.Height / scaleY);
+            var target = new Point((anchorX - screen.X) / scaleX, (anchorY - screen.Y) / scaleY);
             if (!string.IsNullOrEmpty(finalText))
             {
                 _streamWords!.Text = finalText;
@@ -233,15 +237,18 @@ internal sealed class DrawingLayer : Window
             tail.Points = Tail(place, target);
     }
 
-    /// <summary>Points are physical pixels of the main screen.</summary>
+    /// <summary>Points are physical virtual-desktop pixels on the target monitor.</summary>
     public void Draw(Drawing drawing)
     {
-        if (!IsVisible) Show();
-        var screen = System.Windows.Forms.Screen.PrimaryScreen!.Bounds;
-        Native.SetWindowPos(_handle, -1, screen.X, screen.Y, screen.Width, screen.Height, 0x10);
-        double scale = VisualTreeHelper.GetDpi(this).DpiScaleX;
-        Add(drawing with { X = drawing.X / scale, Y = drawing.Y / scale, X2 = drawing.X2 / scale, Y2 = drawing.Y2 / scale },
-            new Size(screen.Width / scale, screen.Height / scale));
+        var (screen, scaleX, scaleY) = PrepareFor(drawing.X, drawing.Y);
+        Add(drawing with
+            {
+                X = (drawing.X - screen.X) / scaleX,
+                Y = (drawing.Y - screen.Y) / scaleY,
+                X2 = (drawing.X2 - screen.X) / scaleX,
+                Y2 = (drawing.Y2 - screen.Y) / scaleY
+            },
+            new Size(screen.Width / scaleX, screen.Height / scaleY));
         _letters += drawing.Text.Length;
         _shownAt = Environment.TickCount64;
         _forget.Stop();

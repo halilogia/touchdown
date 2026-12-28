@@ -38,6 +38,7 @@ public partial class SettingsWindow : Window
         ((settings.Speech ?? Texts.Language) == Texts.Turkish ? SpeakTurkish : SpeakEnglish).IsChecked = true;
         (settings.Shortcut == AppSettings.SkydiveShortcut ? SkydiveShortcut : OwnShortcut).IsChecked = true;
         (settings.Speed switch { ActionSpeed.Deliberate => DeliberateChoice, ActionSpeed.Fast => FastChoice, _ => BalancedChoice }).IsChecked = true;
+        PopulateMonitors(settings.Monitor);
         PauseOnTouchBox.IsChecked = settings.PauseOnTouch;
         InstructionsBox.Text = settings.Instructions;
         MemoryBox.IsChecked = settings.Memory;
@@ -63,6 +64,7 @@ public partial class SettingsWindow : Window
         DeliberateChoice.Content = T("Yavaş", "Deliberate");
         BalancedChoice.Content = T("Dengeli", "Balanced");
         FastChoice.Content = T("Hızlı", "Fast");
+        MonitorLabel.Text = T("Çalışılacak ekran", "Screen to work on");
         PauseOnTouchBox.Content = T("Fare veya klavyeye dokununca durakla", "Pause when I touch the mouse or keyboard");
         InstructionsLabel.Text = T("Her işte uyulacak isteklerin, örneğin \"E-posta için Gmail kullan\"", "What you want in every task, such as \"Use Gmail for email\"");
         MemoryBox.Content = T("Önceki işleri, öğrendiği bilgileri ve düğmeleri hatırla", "Remember earlier tasks, learned facts and what buttons do");
@@ -77,8 +79,8 @@ public partial class SettingsWindow : Window
         SpeechText.Text = T("Sesin bu bilgisayarda yazıya çevrilir. Seçtiğin dilin dosyası (68 MB) ilk kullanımda bir kez iner.\n\nTürkçe: ", "Your speech is turned into text on this PC. The file of a language (68 MB) is downloaded once, when you first use it.\n\nTurkish: ")
             + SpeechModel.Turkish.Credit + T("\nİngilizce: ", "\nEnglish: ") + SpeechModel.English.Credit;
         PrivacyText.Text = T(
-            "Çalışırken ana ekranının görüntüsü OpenRouter üzerinden modele gider. Dinlerken ses kaydı saklanmaz ve hiçbir yere gönderilmez; modele yalnız çıkan yazı gider.",
-            "While working, pictures of your main screen go to the model through OpenRouter. Sound is not kept and not sent anywhere; only the resulting text goes to the model.");
+            "Çalışırken seçili ekranın görüntüsü OpenRouter üzerinden modele gider. Dinlerken ses kaydı saklanmaz ve hiçbir yere gönderilmez; modele yalnız çıkan yazı gider.",
+            "While working, pictures of the selected screen go to the model through OpenRouter. Sound is not kept and not sent anywhere; only the resulting text goes to the model.");
         PicturesBox.Content = T("Her adımın ekran görüntüsünü bu bilgisayarda sakla", "Keep a screenshot of every step on this PC");
         SaveButton.Content = T("Kaydet", "Save");
         CancelButton.Content = T("Vazgeç", "Cancel");
@@ -97,6 +99,34 @@ public partial class SettingsWindow : Window
             Cards.Children.Add(card);
         }
     }
+
+    private void PopulateMonitors(string? savedMonitor)
+    {
+        MonitorChoices.Children.Clear();
+        var pillStyle = (Style)FindResource("Pill");
+        var options = new List<(string Tag, string Label)>
+        {
+            (AppSettings.ActiveMonitor, T("Aktif ekran", "Active screen"))
+        };
+        foreach (var m in Monitors.All())
+        {
+            var main = m.Primary ? T(" · Ana", " · Main") : "";
+            options.Add((m.DeviceName, T($"{m.Index}. ekran ({m.Bounds.Width}×{m.Bounds.Height}{main})", $"Screen {m.Index} ({m.Bounds.Width}×{m.Bounds.Height}{main})")));
+        }
+
+        string selected = string.IsNullOrWhiteSpace(savedMonitor) ? AppSettings.ActiveMonitor : savedMonitor;
+        RadioButton? matched = null;
+        foreach (var (tag, label) in options)
+        {
+            var rb = new RadioButton { GroupName = "Monitor", Tag = tag, Content = label, Style = pillStyle, Margin = new Thickness(0, 0, 8, 8) };
+            if (tag.Equals(selected, StringComparison.OrdinalIgnoreCase)) matched = rb;
+            MonitorChoices.Children.Add(rb);
+        }
+        (matched ?? (RadioButton)MonitorChoices.Children[0]).IsChecked = true;
+    }
+
+    private string SelectedMonitor() =>
+        MonitorChoices.Children.OfType<RadioButton>().FirstOrDefault(r => r.IsChecked == true)?.Tag as string ?? AppSettings.ActiveMonitor;
 
     private void OnModelTyped(object sender, TextChangedEventArgs e)
     {
@@ -147,6 +177,7 @@ public partial class SettingsWindow : Window
             Model = ModelBox.Text.Trim(), Budget = budget, KeepPictures = PicturesBox.IsChecked == true, QuickSteps = QuickBox.IsChecked == true, Shortcut = shortcut,
             Speed = DeliberateChoice.IsChecked == true ? ActionSpeed.Deliberate : FastChoice.IsChecked == true ? ActionSpeed.Fast : ActionSpeed.Balanced,
             Instructions = InstructionsBox.Text.Trim(), Memory = MemoryBox.IsChecked == true, PauseOnTouch = PauseOnTouchBox.IsChecked == true,
+            Monitor = SelectedMonitor(),
             Language = TurkishChoice.IsChecked == true ? Texts.Turkish : Texts.English, Speech = SpeakTurkish.IsChecked == true ? Texts.Turkish : Texts.English
         };
         try
