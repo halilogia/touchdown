@@ -18,12 +18,12 @@ Bilgisayar kullanan ajanlar uzun işi yarıda bırakıp "bitti" diyebiliyor. Tou
 - **Oyunlar için daha güçlü model.** Varsayılan Haiku 5.5'tir. GPT-6.1 Terra, Ayarlar → Model bölümünde tek tıkla seçilir: skydive-game-bench'ten beş strateji oyunu birer kez oynandığında Terra 4'ünü (0,34 $), Haiku 1'ini (0,18 $) geçti.
 - **Planını güncel tutar.** Uzun işte ikinci bir istek her 10 adımda bir işe uzaktan bakar ve stratejiyi yeniler, adımlar bu sırada sürer. Bunun küçük bir ek maliyeti vardır.
 - **Düğmelerin ne yaptığını unutmaz.** Her tıklamanın amacını yazar ve düğmelerin gerçekte ne yaptığını bir listede tutar, böylece aynı yanlış tıklamayı tekrarlamamaya çalışır.
-- **Önceki işleri hatırlar.** Son beş işi ve her programda öğrendiği düğmeleri sonraki işte bilir. Ayarlar → Kişisel bölümünden kapatabilir veya silebilirsin.
+- **Aynı oturumda kalır ve kapatsan bile hatırlar.** Bir iş bitince oturum kapanmaz; programı kapatana veya mikrofonu susturana kadar seni dinlemeye devam eder. Öğrenilen tercihler ve bilgiler, son oturum notları, son 12 iş ve her programda öğrendiği düğmeler bu bilgisayardaki `memory.json` dosyasında saklanır ve programı kapatsan bile sonraki açılışta hatırlanır. Ayarlar → Kişisel bölümünden kapatabilir veya silebilirsin.
 - **Kalıcı isteklerine uyar.** Ayarlar → Kişisel bölümüne bir kez yaz, örneğin "E-posta için Gmail kullan".
 - **Okuduğunu unutmaz.** Uzun sayfa veya sohbette kaydırmadan önce her ekranda yazanı not eder, cevabı hepsinden çıkarır.
 - **Beklemek ücretsiz.** Sayfa açılırken veya rakip düşünürken ekranı program izler, model çağrılmaz.
 - **Eski ekrana göre adım atılmaz.** Model düşünürken karşı taraf bir şey yaptıysa eskiyen adım atılır, yeniden karar verilir.
-- **Fare önce senin.** Tıklarken veya yazarken fareye ya da klavyeye dokunursan duraklar; 1,5 saniye dokunmayınca ekrana yeniden bakıp kendisi sürer. Durdur düğmesi veya iki kez Esc işi bitirir. Yalnız o düşünürken bir şey yaptıysan ekrana yeniden bakar.
+- **Fare hareketinde duraklama isteğe bağlı.** Varsayılan olarak fare veya klavyeye dokununca iş duraklamaz; istersen Ayarlar → Genel bölümünden açabilirsin. Durdur düğmesi veya iki kez Esc çalışan işi bitirir, oturumu kapatmaz.
 - **Kesin sınır.** Her iş senin dolar sınırında, 300 adımda veya 60 dakikada durur ve aynı miktar kadar daha sürsün mü diye sorar. Dolar sınırına her adımın başında bakıldığı için az miktarda aşılabilir.
 
 ## Kullanım
@@ -64,7 +64,7 @@ Gördüğün bir şeyi sor, örneğin "boyutu nereden değiştiririm?". Senin ye
 
 Türkçe: **Powered by mihu** ([turkish-stt-66m-v2](https://huggingface.co/mihuai/turkish-stt-66m-v2), mihu Community License). İngilizce: Banafo'nun [Kroko ASR](https://huggingface.co/Banafo/Kroko-ASR) topluluk modeli (CC BY-SA). Modeller bu depoda bulunmaz.
 
-**Çalışırken de dinler**, işi yazarak başlatsan bile; yeter ki dilinin konuşma modeli inmiş olsun. Bir tuşa basmadan konuş. "Bu sefer d4 oyna" dersen model düşünmeyi bırakır, sözünü okur ve yönünü değiştirir. Yalnız "dur" dersen modele sormadan hemen durur. Çubuktaki alana yazarak da yön verebilirsin; sen yazarken bekler. Dinlemenin maliyeti yoktur. Bilgisayarın kendi çaldığı konuşma (video, oyun koçu) da bu bilgisayarda yazıya çevrilip duyduklarından çıkarılır; saklanmaz ve gönderilmez. Odadaki başkasını yine duyabilir; mikrofon düğmesi kapatıp açar.
+**Çalışırken de iş bitince de dinlemeye devam eder**, işi yazarak başlatsan bile; yeter ki dilinin konuşma modeli inmiş olsun. Bir tuşa basmadan konuş. "Bu sefer d4 oyna" dersen model düşünmeyi bırakır, sözünü okur ve yönünü değiştirir. İş bitince oturum kapanmaz; programı kapatana kadar sonraki sözlü veya yazılı isteğini aynı bağlamda bekler. Yalnız "dur" dersen modele sormadan o anki işi hemen durdurur. Çubuktaki alana yazarak da yön verebilirsin; sen yazarken bekler. Dinlemenin maliyeti yoktur. Bilgisayarın kendi çaldığı konuşma (video, oyun koçu) da bu bilgisayarda yazıya çevrilip duyduklarından çıkarılır; saklanmaz ve gönderilmez. Odadaki başkasını yine duyabilir; mikrofon düğmesi kapatıp açar.
 
 ## Gizlilik ve güvenlik
 

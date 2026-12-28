@@ -25,12 +25,15 @@ public partial class BarWindow : Window, IUserSurface
     private CancellationTokenSource? _running;
     private TaskCompletionSource<bool>? _question;
     private Progress _progress = new(Phase.Thinking, 0, 0);
-    private bool _closeWhenStopped, _working, _settingsOpen;
+    private bool _closeWhenStopped, _working, _settingsOpen, _sessionActive, _micMuted, _closing;
     private readonly VoiceInput _voice = new();
     private Listening? _listening;
     private TaskRunner? _runner;
+    private TaskHistory _session = new();
     private CancellationTokenSource? _following;
     private Task _followed = Task.CompletedTask;
+    internal bool IsFollowing => _following is not null;
+    internal Action<string>? OnStandbyGoal;
 
     /// <summary>One round of listening. Done keeps the text, Cancel throws it away.</summary>
     private sealed class Listening
@@ -48,11 +51,21 @@ public partial class BarWindow : Window, IUserSurface
         Loaded += (_, _) => { Left = SystemParameters.WorkArea.Left + (SystemParameters.WorkArea.Width - ActualWidth) / 2; Top = SystemParameters.WorkArea.Top + 10; Goal.Focus(); };
         Closing += (_, e) =>
         {
+            _closing = true;
             _listening?.Cancel.Cancel();
             // Let the task release the mouse and write its log before the program ends.
-            if (_running is null) return;
-            e.Cancel = _closeWhenStopped = true;
-            _running.Cancel();
+            if (_running is not null)
+            {
+                e.Cancel = _closeWhenStopped = true;
+                _running.Cancel();
+                return;
+            }
+            if (_following is not null)
+            {
+                e.Cancel = true;
+                SetFollowing(false);
+                _ = CloseAfterFollowingAsync();
+            }
         };
         Closed += (_, _) => { _ring.Close(); _drawings.Close(); _voice.Dispose(); };
         _tick.Tick += (_, _) => Tick();
@@ -83,20 +96,29 @@ public partial class BarWindow : Window, IUserSurface
         part.ToolTip = text;
     }
 
+    private async Task CloseAfterFollowingAsync()
+    {
+        await _followed;
+        Close();
+    }
+
     /// <summary>The main button does the next sensible thing: speak, finish speaking, or start what is written.</summary>
     private void ShowButtons()
     {
-        bool listening = _listening is not null, empty = Goal.Text.Trim().Length == 0;
+        bool listening = _listening is not null, following = _following is not null, empty = Goal.Text.Trim().Length == 0;
         Label(StartButton, StartText.Text = listening ? T("Bitir", "Finish") : empty ? T("Konuş", "Speak") : T("Başlat", "Start"));
+        StartButton.Visibility = _working || (following && !listening && empty) ? Visibility.Collapsed : Visibility.Visible;
         StartIcon.Visibility = !listening && empty ? Visibility.Visible : Visibility.Collapsed;
-        MicButton.Visibility = _working || (!listening && !empty) ? Visibility.Visible : Visibility.Collapsed;
+        MicButton.Visibility = _working || following || (_sessionActive && Speech.IsInstalled) || (!listening && !empty) ? Visibility.Visible : Visibility.Collapsed;
         Wave.Visibility = listening ? Visibility.Visible : Visibility.Collapsed;
         SpeechButton.Visibility = _working || listening ? Visibility.Collapsed : Visibility.Visible;
+        Hint.Text = listening ? ListeningHint : following ? StandbyHint : IdleHint;
         Hint.Visibility = !_working && Goal.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private static string IdleHint => T("Ne yapayım?", "What should I do?");
     private static string ListeningHint => T("Dinliyorum…", "Listening…");
+    private static string StandbyHint => T("Dinliyorum — konuş veya yaz…", "Listening — speak or type…");
     /// <summary>The language that is spoken. It follows the language of the bar until the user chooses another.</summary>
     private SpeechModel Speech => SpeechModel.For(_settings.Speech ?? Texts.Language);
     private static string KeyFirst => T("Önce OpenRouter anahtarını gir.", "Enter your OpenRouter key first.");
@@ -130,6 +152,7 @@ public partial class BarWindow : Window, IUserSurface
         if (_settingsOpen) return;
         if (_running is not null) { WindowState = WindowState == WindowState.Minimized ? WindowState.Normal : WindowState.Minimized; return; }
         Open();
+        if (_following is not null) return;
         await ToggleListeningAsync();
     }
 
@@ -243,8 +266,11 @@ public partial class BarWindow : Window, IUserSurface
     {
         bool on = _following is not null;
         MicButton.Foreground = on ? (Brush)FindResource("Amber") : Foreground;
-        Label(MicButton, on ? T("Dinliyorum; kapatmak için tıkla", "Listening; click to turn off") : T("Çalışırken beni dinle", "Listen while working"));
+        Label(MicButton, on ? T("Dinliyorum; kapatmak için tıkla", "Listening; click to turn off")
+            : _working ? T("Çalışırken beni dinle", "Listen while working")
+            : T("Beni dinle", "Listen to me"));
         ShowHeard("");
+        if (!_working) ShowButtons();
     }
 
     private void ShowHeard(string text)
@@ -268,7 +294,8 @@ public partial class BarWindow : Window, IUserSurface
         {
             // The task goes on without the microphone.
             SetFollowing(false);
-            ShowHeard(T("Dinleyemedim: ", "Could not listen: ") + error.Message);
+            if (_working) ShowHeard(T("Dinleyemedim: ", "Could not listen: ") + error.Message);
+            else ShowStatus(T("Dinleyemedim: ", "Could not listen: ") + error.Message, "");
         }
         catch (Exception) { }
     }
@@ -278,19 +305,28 @@ public partial class BarWindow : Window, IUserSurface
     /// <summary>After pressing a button of the bar the hand is still on the mouse; that is not taking over.</summary>
     private void ExpectHand() => _handsOffUntil = Environment.TickCount64 + 1500;
 
-    private void OnUserTouch()
+    internal void OnUserTouch()
     {
+        if (!_settings.PauseOnTouch) return;
         // While a question is open the user has to use the mouse; moving or closing a bubble is not taking over either.
         if (_question is null && !_drawings.IsPointed && Environment.TickCount64 >= _handsOffUntil) _runner?.Touched();
     }
 
     internal void Heard(string text)
     {
-        if (_running is null) return;
-        if (SpokenWords.IsStop(text)) { ShowHeard($"“{text}”"); _running.Cancel(); }
-        else if (_question is not null && SpokenWords.IsRefusal(text)) _question.TrySetResult(false);
-        else if (_question is not null && SpokenWords.IsApproval(text)) ApproveByKey();
-        else if (SpokenWords.IsInstruction(text)) { ShowHeard($"“{text}”"); _runner?.Tell(text); }
+        if (_settingsOpen || _closing) return;
+        if (_running is not null)
+        {
+            if (SpokenWords.IsStop(text)) { ShowHeard($"“{text}”"); _running.Cancel(); }
+            else if (_question is not null && SpokenWords.IsRefusal(text)) _question.TrySetResult(false);
+            else if (_question is not null && SpokenWords.IsApproval(text)) ApproveByKey();
+            else if (SpokenWords.IsInstruction(text)) { ShowHeard($"“{text}”"); _runner?.Tell(text); }
+            return;
+        }
+        if (_listening is not null || SpokenWords.IsStop(text) || !SpokenWords.IsInstruction(text) || Goal.Text.Trim().Length > 0) return;
+        Goal.Text = text;
+        if (OnStandbyGoal is not null) OnStandbyGoal(text);
+        else _ = StartAsync(spoken: true);
     }
 
     // ---- typing while a task runs ----
@@ -349,6 +385,8 @@ public partial class BarWindow : Window, IUserSurface
 
         var stop = _running = new CancellationTokenSource();
         var log = new FileRunLog(_settings.KeepPictures);
+        _sessionActive = true;
+        if (spoken) _micMuted = false;
         _progress = new(Phase.Thinking, 0, 0);
         _clock.Restart();
         _drawings.Clear();
@@ -362,12 +400,12 @@ public partial class BarWindow : Window, IUserSurface
                 new Limits(Dollars: _settings.Budget), p => Dispatcher.BeginInvoke(() => ShowProgress(p)))
                 {
                     QuickSteps = _settings.QuickSteps && OpenRouterModel.CanSkipThinking(_settings.Model), Instructions = _settings.Instructions,
-                    Memory = _settings.Memory ? new TaskMemory(TaskMemory.DefaultFile) : null, AskToGoOn = AskToGoOnAsync
+                    Memory = _settings.Memory ? new TaskMemory(TaskMemory.DefaultFile) : null, History = _session, AskToGoOn = AskToGoOnAsync
                 };
             _runner = runner;
             ExpectHand();
             // Typed tasks are listened to as well, but a speech model is never downloaded unasked.
-            if (Speech.IsInstalled) SetFollowing(true);
+            if (Speech.IsInstalled && !_micMuted) SetFollowing(true);
             var result = await Task.Run(() => runner.RunAsync(spoken ? goal + TaskRunner.SpokenNote : goal, stop.Token));
             ShowResult(result);
         }
@@ -379,12 +417,15 @@ public partial class BarWindow : Window, IUserSurface
         finally
         {
             if (ElementReader.LastError.Length > 0) log.Write("element_error", new { ElementReader.LastError });
-            SetFollowing(false);
-            await _followed; // the microphone must be closed before the program may end
+            if (_closeWhenStopped)
+            {
+                SetFollowing(false);
+                await _followed; // the microphone must be closed before the program may end
+            }
             _runner = null;
             _running = null;
-            Label(MicButton, T("Konuş", "Speak"));
-            MicButton.Foreground = Foreground;
+            ShowButtons();
+            ShowFollowing();
             stop.Dispose();
             System.Media.SystemSounds.Asterisk.Play();
             if (_closeWhenStopped) Close();
@@ -558,29 +599,37 @@ public partial class BarWindow : Window, IUserSurface
     {
         if (_settingsOpen) return;
         _settingsOpen = true;
+        bool wasFollowing = _following is not null;
+        if (wasFollowing) SetFollowing(false);
         Motion.Reveal(StatusPanel, false);
-        var window = new SettingsWindow(_settings, SetShortcut, problem) { Owner = this };
+        var window = new SettingsWindow(_settings, SetShortcut, problem, onForget: () => _session = new()) { Owner = this };
         window.Left = Left + (ActualWidth - window.Width) / 2;
         window.Top = Top + ActualHeight + 10;
         bool saved = window.ShowDialog() == true;
         _settingsOpen = false;
-        if (!saved) return;
-        _settings = window.Result;
-        Texts.Language = _settings.Language!;
-        ShowTexts();
-        PrepareSpeech();
-        Goal.Focus();
+        if (saved)
+        {
+            _settings = window.Result;
+            Texts.Language = _settings.Language!;
+            ShowTexts();
+            PrepareSpeech();
+        }
+        if (wasFollowing && !_micMuted && Speech.IsInstalled) SetFollowing(true);
+        if (saved) Goal.Focus();
     }
 
     // ---- buttons ----
 
     private void OnSpeechLanguage(object sender, RoutedEventArgs e)
     {
+        bool wasFollowing = _following is not null;
+        if (wasFollowing) SetFollowing(false);
         _settings = _settings with { Speech = Speech == SpeechModel.Turkish ? Texts.English : Texts.Turkish };
         ShowTexts();
         PrepareSpeech();
         try { _settings.Save(); }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException) { ShowStatus(T("Kaydedilemedi: ", "Could not save: ") + error.Message, ""); }
+        if (wasFollowing && !_micMuted && Speech.IsInstalled) SetFollowing(true);
     }
 
     private async void OnStart(object sender, RoutedEventArgs e)
@@ -612,9 +661,21 @@ public partial class BarWindow : Window, IUserSurface
 
     private void OnGoalClick(object sender, MouseButtonEventArgs e) { if (_listening is not null) StopListeningToEdit(); }
 
-    private async void OnMic(object sender, RoutedEventArgs e) 
+    private async void OnMic(object sender, RoutedEventArgs e)
     {
-        if (_running is not null) { SetFollowing(_following is null); return; }
+        if (_running is not null || _following is not null)
+        {
+            bool turnOn = _following is null;
+            _micMuted = !turnOn;
+            SetFollowing(turnOn);
+            return;
+        }
+        if (_sessionActive && Speech.IsInstalled)
+        {
+            _micMuted = false;
+            SetFollowing(true);
+            return;
+        }
         Goal.Focus();
         await ToggleListeningAsync();
     }

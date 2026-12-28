@@ -47,6 +47,7 @@ internal sealed class PlayedSpeech(SpeechRecognizer recognizer, ChannelReader<fl
         if (!_current.End.Reached) return;
         var text = _current.Finish();
         if (text.Length > 0) _finished.Add((_now, text));
+        _finished.RemoveAll(part => part.End < _now - 120);
         _current.Dispose();
         _current = null;
     }

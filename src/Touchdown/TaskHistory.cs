@@ -7,7 +7,9 @@ public sealed class TaskHistory(int keep = 14)
 {
     private const int MaxFound = 12000;
     private const int MaxControls = 20;
+    private const int MaxExchanges = 20;
     private readonly List<string> _turns = [];
+    private readonly List<string> _exchanges = [];
     private readonly List<KnownControl> _controls = [];
     private string _notes = "";
     private string _hint = "";
@@ -15,8 +17,29 @@ public sealed class TaskHistory(int keep = 14)
     private string _found = "";
     private int _count;
 
-    /// <summary>What is known besides this task: the standing wishes of the user and earlier tasks.</summary>
-    public string Background { get; init; } = "";
+    /// <summary>What is known besides this task: the standing wishes of the user, remembered facts and earlier tasks.</summary>
+    public string Background { get; set; } = "";
+
+    public string Notes => _notes;
+    public bool HasExchanges => _exchanges.Count > 0;
+
+    /// <summary>Starts a new request in the same open session. Keeps notes, controls, found text and recent turns, clears task-specific strategy and hints.</summary>
+    public void StartTask(string goal)
+    {
+        _strategy = "";
+        _hint = "";
+        if (_count > 0 || _exchanges.Count > 0)
+            AddTurn($"--- NEW REQUEST: \"{Cut(goal, 200)}\" ---");
+    }
+
+    /// <summary>Records the outcome of a request so follow-up requests in the same session know what happened.</summary>
+    public void EndTask(string goal, Ending ending, string message)
+    {
+        _exchanges.Add($"- User: \"{Cut(goal, 200)}\" -> {ending}: {Cut(message, 250)}");
+        if (_exchanges.Count > MaxExchanges)
+            _exchanges.RemoveAt(0);
+        AddTurn($"--- {ending}: {Cut(message, 200)} ---");
+    }
 
     public void Add(Plan plan, IEnumerable<string> results)
     {
@@ -31,7 +54,12 @@ public sealed class TaskHistory(int keep = 14)
         }
         foreach (var control in plan.Controls ?? [])
             Remember(control);
-        _turns.Add($"[{_count}] saw: {Cut(plan.Observation, 300)} | did: {Cut(string.Join("; ", results), 700)}");
+        AddTurn($"[{_count}] saw: {Cut(plan.Observation, 300)} | did: {Cut(string.Join("; ", results), 700)}");
+    }
+
+    private void AddTurn(string line)
+    {
+        _turns.Add(line);
         if (_turns.Count > keep)
             _turns.RemoveAt(0);
     }
@@ -63,6 +91,12 @@ public sealed class TaskHistory(int keep = 14)
         var text = new StringBuilder();
         if (Background.Length > 0)
             text.AppendLine(Background);
+        if (_exchanges.Count > 0)
+        {
+            text.AppendLine("EARLIER IN THIS SESSION (same open conversation; already done, context for follow-up requests):");
+            foreach (var exchange in _exchanges)
+                text.AppendLine(exchange);
+        }
         text.AppendLine($"YOUR NOTES:\n{(_notes.Length == 0 ? "(none yet)" : _notes)}");
         if (_controls.Count > 0)
             text.AppendLine("CONTROLS YOU KNOW (what they really do):");

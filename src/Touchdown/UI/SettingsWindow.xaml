@@ -45,6 +45,7 @@
                             <RadioButton x:Name="BalancedChoice" GroupName="Speed" Style="{StaticResource Pill}"/>
                             <RadioButton x:Name="FastChoice" GroupName="Speed" Style="{StaticResource Pill}"/>
                         </StackPanel>
+                        <CheckBox x:Name="PauseOnTouchBox" Margin="0,18,0,0"/>
                     </StackPanel>
 
                     <StackPanel x:Name="PersonalPanel" Visibility="Collapsed">

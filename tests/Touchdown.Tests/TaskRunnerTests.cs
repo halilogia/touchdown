@@ -290,6 +290,108 @@ public class TaskRunnerTests
     public void ControlsBelongToAProgramOrSite(string window, string name) => Assert.That(TaskMemory.NameOf(window), Is.EqualTo(name));
 
     [Test]
+    public async Task SessionHistory_CarriesContextAcrossFollowUpTasks_AndResetsStrategy()
+    {
+        var session = new TaskHistory();
+        session.SetStrategy("eski strateji", 1);
+        var first = new FakeModel([Turn("continue", Click) with { Notes = "maç notu", Found = "bulunan metin" }, Turn("finished") with { Notes = "" }], true);
+        await new TaskRunner(first, new FakeDesktop(), new NoLog(), new Limits(), _ => { }) { History = session }.RunAsync("ilk istek", default);
+        session.SetStrategy("ilk iş stratejisi", 2);
+        var second = new FakeModel([Turn("finished")], true);
+        await new TaskRunner(second, new FakeDesktop(), new NoLog(), new Limits(), _ => { }) { History = session }.RunAsync("devam et", default);
+        Assert.That(second.Histories[0], Does.Contain("EARLIER IN THIS SESSION")
+            .And.Contain("\"ilk istek\" -> Finished: sonuç")
+            .And.Contain("maç notu")
+            .And.Contain("bulunan metin")
+            .And.Contain("--- NEW REQUEST: \"devam et\" ---"));
+        Assert.That(second.Histories[0], Does.Not.Contain("ilk iş stratejisi"));
+    }
+
+    [Test]
+    public void Memory_RemembersUpdatesForgetsFacts_AndRejectsSecrets()
+    {
+        var file = Path.Combine(TestContext.CurrentContext.WorkDirectory, Guid.NewGuid().ToString("N"), "memory.json");
+        try
+        {
+            var memory = new TaskMemory(file);
+            memory.Remember([
+                new("user_name", "Halil"),
+                new("editor", "VS Code"),
+                new("password", "secret123"),
+                new("openrouter", "sk-or-v1-secret")
+            ]);
+            var reloaded = new TaskMemory(file);
+            Assert.That(reloaded.SavedFacts(), Does.Contain("user_name: Halil").And.Contain("editor: VS Code"));
+            Assert.That(reloaded.SavedFacts(), Does.Not.Contain("secret123").And.Not.Contain("sk-or-"));
+
+            reloaded.Remember([new("editor", "Rider"), new("user_name", "")]);
+            var again = new TaskMemory(file);
+            Assert.That(again.SavedFacts(), Does.Contain("editor: Rider").And.Not.Contain("user_name"));
+            Assert.That(again.Counts().Facts, Is.EqualTo(1));
+        }
+        finally { Directory.Delete(Path.GetDirectoryName(file)!, true); }
+    }
+
+    [Test]
+    public void Memory_KeepsRecentSessionNotes_AndExpiresOldOnes()
+    {
+        var file = Path.Combine(TestContext.CurrentContext.WorkDirectory, Guid.NewGuid().ToString("N"), "memory.json");
+        try
+        {
+            var memory = new TaskMemory(file);
+            memory.Finish("iş", Ending.Finished, "bitti", "satrançta beyazız, kale d4'te");
+            var reloaded = new TaskMemory(file);
+            Assert.That(reloaded.RecentSessionNotes(), Does.Contain("satrançta beyazız, kale d4'te"));
+            Assert.That(reloaded.RecentSessionNotes(DateTime.Now.AddHours(25)), Is.Empty);
+        }
+        finally { Directory.Delete(Path.GetDirectoryName(file)!, true); }
+    }
+
+    [Test]
+    public void Memory_ReadsOldJsonWithoutFactsOrLastSession()
+    {
+        var file = Path.Combine(TestContext.CurrentContext.WorkDirectory, Guid.NewGuid().ToString("N"), "memory.json");
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+            File.WriteAllText(file, """{"Tasks":[{"When":"2026-12-27T20:00:00","Goal":"eski","Ending":"Finished","Message":"tamam"}],"Programs":[]}""");
+            var memory = new TaskMemory(file);
+            Assert.That(memory.LatestTasks(), Does.Contain("\"eski\" -> Finished: tamam"));
+            Assert.That(memory.SavedFacts(), Is.Empty);
+            Assert.That(memory.RecentSessionNotes(), Is.Empty);
+        }
+        finally { Directory.Delete(Path.GetDirectoryName(file)!, true); }
+    }
+
+    [Test]
+    public void PlanReader_ReadsRememberEntriesIncludingForget()
+    {
+        using var json = JsonDocument.Parse("""
+            {"observation":"o","actions":[],"status":"finished","message":"ok","remember":[{"key":"name","fact":"Halil"},{"key":"old","fact":""}]}
+            """);
+        var plan = PlanReader.ReadPlan(json.RootElement);
+        Assert.That(plan.Remember, Is.EqualTo(new[] { new MemoryFact("name", "Halil"), new MemoryFact("old", "") }));
+    }
+
+    [Test]
+    public async Task RememberedFacts_ReachTheNextTaskAcrossReload()
+    {
+        var file = Path.Combine(TestContext.CurrentContext.WorkDirectory, Guid.NewGuid().ToString("N"), "memory.json");
+        try
+        {
+            var first = new FakeModel([Turn("continue", Click) with { Notes = "oturum notu", Remember = [new("project_folder", @"C:\GitHub")] }, Turn("finished") with { Notes = "" }], true);
+            await new TaskRunner(first, new FakeDesktop(), new NoLog(), new Limits(), _ => { }) { Memory = new TaskMemory(file) }.RunAsync("ilk", default);
+            var second = new FakeModel([Turn("finished")], true);
+            await new TaskRunner(second, new FakeDesktop(), new NoLog(), new Limits(), _ => { }) { Memory = new TaskMemory(file) }.RunAsync("sonraki", default);
+            Assert.That(second.Histories[0], Does.Contain("WHAT YOU REMEMBER ABOUT THE USER AND THIS PC")
+                .And.Contain("project_folder: C:\\GitHub")
+                .And.Contain("NOTES FROM PREVIOUS SESSION")
+                .And.Contain("oturum notu"));
+        }
+        finally { Directory.Delete(Path.GetDirectoryName(file)!, true); }
+    }
+
+    [Test]
     public async Task Stop_EndsAsStopped()
     {
         var result = await Run(new FakeModel([]), ct: new CancellationToken(true));

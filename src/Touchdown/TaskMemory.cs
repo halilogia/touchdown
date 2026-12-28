@@ -4,17 +4,22 @@ using System.Text.Json;
 namespace Touchdown;
 
 /// <summary>
-/// What stays known from one task to the next: the latest tasks with their results, and what the controls of a program do.
-/// Kept in one file on this PC. The parts that fit go to the model with the next task.
+/// What stays known from one session and task to the next: learned facts and preferences, the last session's notes,
+/// recent tasks with their results, and what the controls of a program do. Kept in one file on this PC.
 /// </summary>
 public sealed class TaskMemory(string file)
 {
-    private const int MaxTasks = 5, MaxPrograms = 30, MaxControls = 20, MaxText = 200;
+    private const int MaxTasks = 12, MaxFacts = 40, MaxPrograms = 30, MaxControls = 20, MaxText = 200, MaxKey = 60, MaxSessionNotes = 1000;
+    private static readonly TimeSpan SessionFreshness = TimeSpan.FromHours(24);
     private static readonly string[] Browsers = ["chrome", "msedge", "firefox", "brave", "opera", "vivaldi"];
+    private static readonly string[] SecretKeys = ["password", "parola", "şifre", "sifre", "api_key", "apikey", "secret", "token"];
+    private static readonly string[] SecretPrefixes = ["sk-or-", "sk-proj-", "ghp_", "gho_", "AIza"];
 
     public sealed record PastTask(DateTime When, string Goal, string Ending, string Message);
     public sealed record Program(string Name, List<KnownControl> Controls);
-    private sealed record Content(List<PastTask> Tasks, List<Program> Programs);
+    public sealed record SavedFact(string Key, string Fact, DateTime Updated);
+    public sealed record SessionNote(DateTime When, string Notes);
+    private sealed record Content(List<PastTask> Tasks, List<Program> Programs, List<SavedFact>? Facts = null, SessionNote? LastSession = null);
 
     private readonly object _lock = new();
     private Content _content = Read(file);
@@ -26,10 +31,10 @@ public sealed class TaskMemory(string file)
         try
         {
             var read = JsonSerializer.Deserialize<Content>(File.ReadAllText(file));
-            if (read is { Tasks: not null, Programs: not null }) return read;
+            if (read is { Tasks: not null, Programs: not null }) return read with { Facts = read.Facts ?? [] };
         }
         catch (Exception e) when (e is IOException or JsonException or UnauthorizedAccessException) { }
-        return new([], []);
+        return new([], [], [], null);
     }
 
     /// <summary>The latest tasks in words, newest last. Empty when there are none.</summary>
@@ -44,10 +49,67 @@ public sealed class TaskMemory(string file)
         }
     }
 
+    /// <summary>Lasting facts learned about the user and this PC, newest last. Empty when there are none.</summary>
+    public string SavedFacts()
+    {
+        lock (_lock)
+        {
+            var text = new StringBuilder();
+            foreach (var fact in _content.Facts!)
+                text.AppendLine($"- {fact.Key}: {fact.Fact}");
+            return text.ToString();
+        }
+    }
+
+    /// <summary>Working notes from the previous session when recent enough to still matter.</summary>
+    public string RecentSessionNotes(DateTime? now = null)
+    {
+        lock (_lock)
+        {
+            if (_content.LastSession is { Notes.Length: > 0 } session && (now ?? DateTime.Now) - session.When <= SessionFreshness)
+                return $"({session.When:yyyy-MM-dd HH:mm})\n{session.Notes}";
+            return "";
+        }
+    }
+
+    public (int Facts, int Tasks, int Programs) Counts()
+    {
+        lock (_lock) return (_content.Facts!.Count, _content.Tasks.Count, _content.Programs.Count);
+    }
+
     public IReadOnlyList<KnownControl> ControlsOf(string window)
     {
         var name = NameOf(window);
         lock (_lock) return [.. _content.Programs.Where(p => p.Name == name).SelectMany(p => p.Controls)];
+    }
+
+    /// <summary>Saves new or updated facts, or removes a key when its fact is empty. Writes to disk right away.</summary>
+    public void Remember(IReadOnlyList<MemoryFact> facts)
+    {
+        if (facts.Count == 0) return;
+        lock (_lock)
+        {
+            bool changed = false;
+            foreach (var item in facts)
+            {
+                var key = Cut(item.Key.Trim(), MaxKey);
+                var value = Cut(item.Fact.Trim(), MaxText);
+                if (key.Length == 0) continue;
+                if (value.Length > 0 && LooksLikeSecret(key, value)) continue;
+                bool removed = _content.Facts!.RemoveAll(known => known.Key.Equals(key, StringComparison.OrdinalIgnoreCase)) > 0;
+                if (value.Length > 0)
+                {
+                    _content.Facts.Add(new SavedFact(key, value, DateTime.Now));
+                    Trim(_content.Facts, MaxFacts);
+                    changed = true;
+                }
+                else if (removed)
+                {
+                    changed = true;
+                }
+            }
+            if (changed) SaveLocked();
+        }
     }
 
     public void Learn(string window, IReadOnlyList<KnownControl> controls)
@@ -70,15 +132,16 @@ public sealed class TaskMemory(string file)
         }
     }
 
-    /// <summary>Adds a task that ended and writes everything to the file.</summary>
-    public void Finish(string goal, Ending ending, string message)
+    /// <summary>Adds a task that ended, updates the latest session notes if any, and writes everything to the file.</summary>
+    public void Finish(string goal, Ending ending, string message, string sessionNotes = "")
     {
         lock (_lock)
         {
             _content.Tasks.Add(new PastTask(DateTime.Now, Cut(goal), ending.ToString(), Cut(message)));
             Trim(_content.Tasks, MaxTasks);
-            Directory.CreateDirectory(Path.GetDirectoryName(file)!);
-            File.WriteAllText(file, JsonSerializer.Serialize(_content));
+            if (!string.IsNullOrWhiteSpace(sessionNotes))
+                _content = _content with { LastSession = new SessionNote(DateTime.Now, Cut(sessionNotes.Trim(), MaxSessionNotes)) };
+            SaveLocked();
         }
     }
 
@@ -86,10 +149,21 @@ public sealed class TaskMemory(string file)
     {
         lock (_lock)
         {
-            _content = new([], []);
-            File.Delete(file);
+            _content = new([], [], [], null);
+            if (File.Exists(file)) File.Delete(file);
         }
     }
+
+    private void SaveLocked()
+    {
+        var folder = Path.GetDirectoryName(file);
+        if (!string.IsNullOrEmpty(folder)) Directory.CreateDirectory(folder);
+        File.WriteAllText(file, JsonSerializer.Serialize(_content));
+    }
+
+    private static bool LooksLikeSecret(string key, string value) =>
+        SecretKeys.Any(secret => key.Contains(secret, StringComparison.OrdinalIgnoreCase)) ||
+        SecretPrefixes.Any(prefix => value.Contains(prefix, StringComparison.OrdinalIgnoreCase));
 
     /// <summary>
     /// The program of a window "title (process)". Titles name the document first and the program last, and in a browser the
@@ -106,5 +180,5 @@ public sealed class TaskMemory(string file)
     }
 
     private static void Trim<T>(List<T> list, int most) { if (list.Count > most) list.RemoveRange(0, list.Count - most); }
-    private static string Cut(string text) => text.Length <= MaxText ? text : text[..MaxText] + "…";
+    private static string Cut(string text, int length = MaxText) => text.Length <= length ? text : text[..length] + "…";
 }

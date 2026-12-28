@@ -47,7 +47,18 @@ public static class PlanReader
             : null;
         int wait = (int)Number(e, "max_wait_seconds");
         return new Plan(Text(e, "observation"), Text(e, "notes"), actions, Text(e, "wait") is "page" or "other_side",
-            wait > 0 ? wait : 15, region is { Width: > 0, Height: > 0 } ? region : null, status, Text(e, "message"), Flag(e, "next_is_hard"), Text(e, "wait") == "other_side", Text(e, "found"), ReadControls(e));
+            wait > 0 ? wait : 15, region is { Width: > 0, Height: > 0 } ? region : null, status, Text(e, "message"), Flag(e, "next_is_hard"), Text(e, "wait") == "other_side", Text(e, "found"), ReadControls(e), ReadRemember(e));
+    }
+
+    private static List<MemoryFact> ReadRemember(JsonElement e)
+    {
+        var facts = new List<MemoryFact>();
+        if (e.TryGetProperty("remember", out var list) && list.ValueKind == JsonValueKind.Array)
+            foreach (var item in list.EnumerateArray())
+                if (item.ValueKind == JsonValueKind.Object && Text(item, "key") is { Length: > 0 } key &&
+                    item.TryGetProperty("fact", out var fact) && fact.ValueKind == JsonValueKind.String)
+                    facts.Add(new MemoryFact(key, fact.GetString()!));
+        return facts;
     }
 
     private static List<KnownControl> ReadControls(JsonElement e)

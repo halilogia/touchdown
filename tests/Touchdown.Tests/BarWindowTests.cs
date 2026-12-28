@@ -201,6 +201,32 @@ public class BarWindowTests
     }
 
     [Test]
+    public void PauseOnTouch_IsOffByDefault()
+    {
+        Assert.That(new AppSettings().PauseOnTouch, Is.False);
+        Assert.DoesNotThrow(() => _bar.OnUserTouch());
+    }
+
+    [Test]
+    public void StandbyHeard_StartsNextTaskOnlyForMultiWordSpeech_WhenGoalIsEmpty()
+    {
+        var received = new List<string>();
+        _bar.OnStandbyGoal = received.Add;
+        _bar.Heard("merhaba");
+        _bar.Heard("dur");
+        Assert.That(received, Is.Empty);
+
+        Part<TextBox>("Goal").Text = "yazıyorum";
+        _bar.Heard("şimdi bunu aç");
+        Assert.That(received, Is.Empty);
+
+        Part<TextBox>("Goal").Text = "";
+        _bar.Heard("şimdi not defterini aç");
+        Assert.That(received, Is.EqualTo(new[] { "şimdi not defterini aç" }));
+        Assert.That(Part<TextBox>("Goal").Text, Is.EqualTo("şimdi not defterini aç"));
+    }
+
+    [Test]
     public void Settings_OpenInBothLanguages_AndMarkTheChosenModel()
     {
         foreach (var language in new[] { Texts.English, Texts.Turkish })

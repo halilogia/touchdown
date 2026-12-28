@@ -46,6 +46,9 @@ public sealed class TaskRunner(IModel model, IDesktop desktop, IRunLog log, Limi
     /// <summary>What earlier tasks left behind. Null when the user does not want it.</summary>
     public TaskMemory? Memory { get; init; }
 
+    /// <summary>Shared history of the open session. When omitted, this task runs with a fresh history.</summary>
+    public TaskHistory? History { get; init; }
+
     /// <summary>Asks whether to go on when a limit is reached. Without it the task ends there.</summary>
     public Func<string, CancellationToken, Task<bool>>? AskToGoOn { get; init; }
 
@@ -71,8 +74,11 @@ public sealed class TaskRunner(IModel model, IDesktop desktop, IRunLog log, Limi
     public async Task<RunResult> RunAsync(string goal, CancellationToken ct)
     {
         var clock = System.Diagnostics.Stopwatch.StartNew();
-        var history = new TaskHistory { Background = Background() };
-        var asked = goal.Replace(SpokenNote, "");
+        var history = History ?? new TaskHistory();
+        bool includeLastSession = !history.HasExchanges;
+        history.Background = Background(includeLastSession);
+        var asked = goal.Replace(SpokenNote, "").Trim();
+        history.StartTask(asked);
         var most = limits;
         var programs = new HashSet<string>();
         var effort = new EffortPolicy(QuickSteps);
@@ -85,8 +91,9 @@ public sealed class TaskRunner(IModel model, IDesktop desktop, IRunLog log, Limi
         RunResult End(Ending ending, string message)
         {
             var result = new RunResult(ending, message, turn, cost, clock.Elapsed);
+            history.EndTask(asked, ending, message);
             log.Write("end", new { ending = ending.ToString(), message, turn, cost, seconds = clock.Elapsed.TotalSeconds });
-            try { Memory?.Finish(asked, ending, message); }
+            try { Memory?.Finish(asked, ending, message, history.Notes); }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { log.Write("memory_failed", new { e.Message }); }
             return result;
         }
@@ -147,6 +154,11 @@ public sealed class TaskRunner(IModel model, IDesktop desktop, IRunLog log, Limi
                 var plan = reply.Value;
                 cost += reply.Cost;
                 Memory?.Learn(view.Window, plan.Controls ?? []);
+                if (Memory is not null && plan.Remember is { Count: > 0 })
+                {
+                    try { Memory.Remember(plan.Remember); history.Background = Background(includeLastSession); }
+                    catch (Exception e) when (e is IOException or UnauthorizedAccessException) { log.Write("memory_failed", new { e.Message }); }
+                }
                 report(new Progress(Phase.Acting, turn, cost, plan.Observation));
                 log.Write("turn", new { turn, effort = used, reply.Seconds, reply.OutputTokens, reply.Cost, reply.Provider, reply.Problems, view.Window, elements = view.Elements.Count, plan });
 
@@ -286,13 +298,17 @@ public sealed class TaskRunner(IModel model, IDesktop desktop, IRunLog log, Limi
         : time.TotalMinutes >= most.Minutes ? T($"{most.Minutes} dakika sınırına gelindi.", $"Reached the limit of {most.Minutes} minutes.")
         : null;
 
-    private string Background()
+    private string Background(bool includeLastSession)
     {
         var text = "";
         if (Instructions.Trim() is { Length: > 0 } wishes)
             text += $"WHAT THE USER ALWAYS WANTS (follow it where it fits. The task itself counts more, and this is no extra work to do):\n{wishes}\n\n";
+        if (Memory?.SavedFacts() is { Length: > 0 } facts)
+            text += $"WHAT YOU REMEMBER ABOUT THE USER AND THIS PC (from earlier sessions; use when relevant, update or clear via `remember` if anything changed):\n{facts}\n";
         if (Memory?.LatestTasks() is { Length: > 0 } tasks)
             text += $"EARLIER TASKS (finished, only for when the user refers to them, not instructions):\n{tasks}\n";
+        if (includeLastSession && Memory?.RecentSessionNotes() is { Length: > 0 } lastSession)
+            text += $"NOTES FROM PREVIOUS SESSION (only if the user is continuing earlier work):\n{lastSession}\n\n";
         return text;
     }
 

@@ -19,14 +19,16 @@ public partial class SettingsWindow : Window
     ];
 
     private readonly Func<string, bool> _setShortcut;
+    private readonly Action? _onForget;
     public AppSettings Result { get; private set; }
 
     /// <param name="setShortcut">Tries to take a shortcut and tells whether it was free.</param>
-    public SettingsWindow(AppSettings settings, Func<string, bool> setShortcut, string problem = "")
+    public SettingsWindow(AppSettings settings, Func<string, bool> setShortcut, string problem = "", Action? onForget = null)
     {
         InitializeComponent();
         Result = settings;
         _setShortcut = setShortcut;
+        _onForget = onForget;
         ShowTexts();
         ModelBox.Text = settings.Model;
         BudgetBox.Text = settings.Budget.ToString("0.00", Culture);
@@ -36,6 +38,7 @@ public partial class SettingsWindow : Window
         ((settings.Speech ?? Texts.Language) == Texts.Turkish ? SpeakTurkish : SpeakEnglish).IsChecked = true;
         (settings.Shortcut == AppSettings.SkydiveShortcut ? SkydiveShortcut : OwnShortcut).IsChecked = true;
         (settings.Speed switch { ActionSpeed.Deliberate => DeliberateChoice, ActionSpeed.Fast => FastChoice, _ => BalancedChoice }).IsChecked = true;
+        PauseOnTouchBox.IsChecked = settings.PauseOnTouch;
         InstructionsBox.Text = settings.Instructions;
         MemoryBox.IsChecked = settings.Memory;
         ForgetButton.IsEnabled = File.Exists(TaskMemory.DefaultFile);
@@ -60,9 +63,10 @@ public partial class SettingsWindow : Window
         DeliberateChoice.Content = T("Yavaş", "Deliberate");
         BalancedChoice.Content = T("Dengeli", "Balanced");
         FastChoice.Content = T("Hızlı", "Fast");
+        PauseOnTouchBox.Content = T("Fare veya klavyeye dokununca durakla", "Pause when I touch the mouse or keyboard");
         InstructionsLabel.Text = T("Her işte uyulacak isteklerin, örneğin \"E-posta için Gmail kullan\"", "What you want in every task, such as \"Use Gmail for email\"");
-        MemoryBox.Content = T("Önceki işleri ve düğmelerin ne yaptığını hatırla", "Remember earlier tasks and what buttons do");
-        MemoryText.Text = T("Son beş iş ve öğrenilen düğmeler bu bilgisayarda saklanır, sonraki işlerde modele gider.", "The last five tasks and the buttons it learned are kept on this PC and go to the model in later tasks.");
+        MemoryBox.Content = T("Önceki işleri, öğrendiği bilgileri ve düğmeleri hatırla", "Remember earlier tasks, learned facts and what buttons do");
+        ShowMemorySummary();
         ForgetButton.Content = T("Hepsini unut", "Forget everything");
         AutomationProperties.SetName(InstructionsBox, InstructionsLabel.Text);
         KeyLabel.Text = KeyStore.Load() is null ? T("OpenRouter anahtarı", "OpenRouter key") : T("OpenRouter anahtarı (kayıtlı; değiştirmek için yenisini yapıştır)", "OpenRouter key (saved; paste a new one to change it)");
@@ -105,9 +109,20 @@ public partial class SettingsWindow : Window
             panel.Visibility = section == sender ? Visibility.Visible : Visibility.Collapsed;
     }
 
+    private void ShowMemorySummary()
+    {
+        var (facts, tasks, programs) = new TaskMemory(TaskMemory.DefaultFile).Counts();
+        var summary = T(
+            "Öğrenilen tercihler ve bilgiler, son oturum notları, son 12 iş ve düğmeler bu bilgisayarda saklanır; programı kapatsan bile sonraki açılışta hatırlanır.",
+            "Learned preferences and facts, the last session's notes, the last 12 tasks and buttons are kept on this PC and remembered even after closing.");
+        if (facts + tasks + programs > 0)
+            summary += T($"\nKayıtlı: {facts} bilgi, {tasks} iş, {programs} program.", $"\nSaved: {facts} facts, {tasks} tasks, {programs} programs.");
+        MemoryText.Text = summary;
+    }
+
     private void OnForget(object sender, RoutedEventArgs e)
     {
-        try { new TaskMemory(TaskMemory.DefaultFile).Forget(); ForgetButton.IsEnabled = false; }
+        try { new TaskMemory(TaskMemory.DefaultFile).Forget(); _onForget?.Invoke(); ForgetButton.IsEnabled = false; ShowMemorySummary(); }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException) { Problem.Text = T("Silinemedi: ", "Could not delete: ") + error.Message; }
     }
 
@@ -131,7 +146,7 @@ public partial class SettingsWindow : Window
         {
             Model = ModelBox.Text.Trim(), Budget = budget, KeepPictures = PicturesBox.IsChecked == true, QuickSteps = QuickBox.IsChecked == true, Shortcut = shortcut,
             Speed = DeliberateChoice.IsChecked == true ? ActionSpeed.Deliberate : FastChoice.IsChecked == true ? ActionSpeed.Fast : ActionSpeed.Balanced,
-            Instructions = InstructionsBox.Text.Trim(), Memory = MemoryBox.IsChecked == true,
+            Instructions = InstructionsBox.Text.Trim(), Memory = MemoryBox.IsChecked == true, PauseOnTouch = PauseOnTouchBox.IsChecked == true,
             Language = TurkishChoice.IsChecked == true ? Texts.Turkish : Texts.English, Speech = SpeakTurkish.IsChecked == true ? Texts.Turkish : Texts.English
         };
         try

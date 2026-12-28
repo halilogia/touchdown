@@ -11,6 +11,9 @@ public sealed record AgentAction(
 /// <summary>A control of the program or game on the screen, and what it turned out to do.</summary>
 public sealed record KnownControl(string Name, string Does);
 
+/// <summary>A lasting fact about the user, this PC, or a workflow to keep across sessions. Empty Fact forgets the Key.</summary>
+public sealed record MemoryFact(string Key, string Fact);
+
 /// <summary>Something shown over the screen for the user.</summary>
 public sealed record Drawing(string Kind, double X, double Y, double X2, double Y2, string Text, string Color = "")
 {
@@ -22,7 +25,8 @@ public sealed record Region(double X, double Y, double Width, double Height);
 public sealed record Plan(
     string Observation, string Notes, IReadOnlyList<AgentAction> Actions,
     bool WaitForChange, int MaxWaitSeconds, Region? WaitRegion,
-    string Status, string Message, bool NextIsHard, bool WaitForReply = false, string Found = "", IReadOnlyList<KnownControl>? Controls = null);
+    string Status, string Message, bool NextIsHard, bool WaitForReply = false, string Found = "", IReadOnlyList<KnownControl>? Controls = null,
+    IReadOnlyList<MemoryFact>? Remember = null);
 
 /// <summary>What a review of the work found: how to go on, and controls that did something else than was meant.</summary>
 public sealed record Strategy(string Text, IReadOnlyList<KnownControl> Controls);
