@@ -177,6 +177,31 @@ public sealed class WindowsDesktop(IUserSurface user, ActionSpeed speed = Action
 
     private async Task<ActionResult> MouseAsync(AgentAction action, ScreenView view, CancellationToken ct)
     {
+        double back = (double)Bounds.Width / view.Width;
+        if (action.Op == "sketch")
+        {
+            if (string.IsNullOrWhiteSpace(action.Text)) return new(false, "sketch text is empty");
+            bool boxed = action.X2 > action.X && action.Y2 > action.Y;
+            if (boxed && (action.X < 0 || action.Y < 0 || action.X2 > view.Width || action.Y2 > view.Height))
+                return new(false, "the sketch box is outside the screenshot");
+            SvgPath.CanvasBox? box = boxed
+                ? new(Bounds.X + action.X * back, Bounds.Y + action.Y * back, Bounds.X + action.X2 * back, Bounds.Y + action.Y2 * back)
+                : null;
+            var strokes = SvgPath.Parse(action.Text, box, Bounds.Left, Bounds.Top, Bounds.Right - 1, Bounds.Bottom - 1, back);
+            if (strokes.Count == 0)
+                return new(false, "sketch text is not a valid SVG path; use M, L, H, V, Q, T, C, S, A, Z commands");
+            using (user.StepAside())
+            {
+                var first = strokes[0][0];
+                if (SafetyRules.IsPasswordManager(Native.ProcessName(Native.WindowFromPoint(new() { X = first.X, Y = first.Y }))))
+                    return PasswordManager;
+            }
+            using var sketchAside = user.StepAside();
+            await InputSender.SketchAsync(strokes, _pace, ct, user.MovePointer, user.PointAt);
+            await Task.Delay(_pace.Of(120), ct);
+            return new(true, "");
+        }
+
         double x = action.X, y = action.Y;
         string? listed = null;
         if (action.Id is int id)
@@ -187,7 +212,6 @@ public sealed class WindowsDesktop(IUserSurface user, ActionSpeed speed = Action
         }
         if (x < 0 || y < 0 || x >= view.Width || y >= view.Height) return new(false, "the point is outside the screenshot");
 
-        double back = (double)Bounds.Width / view.Width;
         int px = (int)(x * back), py = (int)(y * back);
         ushort[] held = [];
         if (action.IsClick || action.Op == "drag")

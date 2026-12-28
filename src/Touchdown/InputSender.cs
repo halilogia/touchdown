@@ -5,7 +5,8 @@ namespace Touchdown;
 /// <summary>Sends real mouse and keyboard input. Whatever is pressed is always released.</summary>
 internal static class InputSender
 {
-    private const uint LeftDown = 2, LeftUp = 4, RightDown = 8, RightUp = 16, MiddleDown = 32, MiddleUp = 64, Wheel = 0x800, KeyUp = 2, Unicode = 4, Extended = 1;
+    private const uint MoveFlag = 0x0001, LeftDown = 2, LeftUp = 4, RightDown = 8, RightUp = 16, MiddleDown = 32, MiddleUp = 64, Wheel = 0x800, VirtualDesk = 0x4000, Absolute = 0x8000, KeyUp = 2, Unicode = 4, Extended = 1;
+    private const int SmCxScreen = 0, SmCyScreen = 1, SmXVirtualScreen = 76, SmYVirtualScreen = 77, SmCxVirtualScreen = 78, SmCyVirtualScreen = 79;
 
     private static readonly Dictionary<string, ushort> Keys = new()
     {
@@ -101,6 +102,26 @@ internal static class InputSender
         (_agentX, _agentY, _hasAgentPos) = (x, y, true);
     }
 
+    internal static (int Dx, int Dy) NormalizeAbsolute(int x, int y, int vLeft, int vTop, int vWidth, int vHeight) => (
+        Math.Clamp((int)Math.Round((x - vLeft) * 65535.0 / Math.Max(1, vWidth - 1)), 0, 65535),
+        Math.Clamp((int)Math.Round((y - vTop) * 65535.0 / Math.Max(1, vHeight - 1)), 0, 65535));
+
+    private static void MoveAbsolute(int x, int y)
+    {
+        int vLeft = Native.GetSystemMetrics(SmXVirtualScreen);
+        int vTop = Native.GetSystemMetrics(SmYVirtualScreen);
+        int vWidth = Native.GetSystemMetrics(SmCxVirtualScreen);
+        int vHeight = Native.GetSystemMetrics(SmCyVirtualScreen);
+        if (vWidth <= 0 || vHeight <= 0)
+        {
+            vLeft = 0; vTop = 0;
+            vWidth = Native.GetSystemMetrics(SmCxScreen);
+            vHeight = Native.GetSystemMetrics(SmCyScreen);
+        }
+        var (dx, dy) = NormalizeAbsolute(x, y, vLeft, vTop, vWidth, vHeight);
+        Send(new Native.Input { type = 0, u = new() { mouse = new() { dx = dx, dy = dy, dwFlags = MoveFlag | Absolute | VirtualDesk } } });
+    }
+
     public static async Task DragAsync(int x, int y, int x2, int y2, Pace pace, CancellationToken ct,
         Action<int, int>? moveVisual = null, Action<int, int>? onClick = null)
     {
@@ -110,7 +131,8 @@ internal static class InputSender
         bool hasSaved = Native.GetCursorPos(out var saved);
         try
         {
-            Native.SetCursorPos(x, y);
+            MoveAbsolute(x, y);
+            await Task.Delay(25, ct);
             Mouse(LeftDown);
             try
             {
@@ -118,13 +140,59 @@ internal static class InputSender
                 {
                     await Task.Delay(pace.Of(15), ct);
                     int cx = x + (x2 - x) * i / 12, cy = y + (y2 - y) * i / 12;
-                    Native.SetCursorPos(cx, cy);
+                    MoveAbsolute(cx, cy);
                     moveVisual?.Invoke(cx, cy);
                 }
                 await Task.Delay(pace.Of(60), ct);
             }
             finally { Mouse(LeftUp); }
             (_agentX, _agentY, _hasAgentPos) = (x2, y2, true);
+        }
+        finally
+        {
+            if (hasSaved) Native.SetCursorPos(saved.X, saved.Y);
+        }
+    }
+
+    /// <summary>
+    /// Draws a sequence of continuous mouse strokes using pure absolute <c>SendInput</c> (no mixed <c>SetCursorPos</c>),
+    /// which modern WinUI 3 apps such as Windows 11 Paint require to register smooth freehand ink.
+    /// </summary>
+    public static async Task SketchAsync(
+        IReadOnlyList<IReadOnlyList<(int X, int Y)>> strokes, Pace pace, CancellationToken ct,
+        Action<int, int>? moveVisual = null, Action<int, int>? onClick = null)
+    {
+        int stepMs = pace.LetterMs <= 1 ? 3 : pace.LetterMs >= 20 ? 10 : 5;
+        bool hasSaved = Native.GetCursorPos(out var saved);
+        try
+        {
+            foreach (var stroke in strokes)
+            {
+                if (stroke.Count == 0) continue;
+                ct.ThrowIfCancellationRequested();
+                var start = stroke[0];
+                MoveAbsolute(start.X, start.Y);
+                moveVisual?.Invoke(start.X, start.Y);
+                onClick?.Invoke(start.X, start.Y);
+                await Task.Delay(25, ct);
+                Mouse(LeftDown);
+                try
+                {
+                    await Task.Delay(15, CancellationToken.None);
+                    for (int i = 1; i < stroke.Count; i++)
+                    {
+                        ct.ThrowIfCancellationRequested();
+                        var p = stroke[i];
+                        MoveAbsolute(p.X, p.Y);
+                        moveVisual?.Invoke(p.X, p.Y);
+                        await Task.Delay(stepMs, ct);
+                    }
+                    await Task.Delay(15, CancellationToken.None);
+                }
+                finally { Mouse(LeftUp); }
+                (_agentX, _agentY, _hasAgentPos) = (stroke[^1].X, stroke[^1].Y, true);
+                await Task.Delay(25, ct);
+            }
         }
         finally
         {
