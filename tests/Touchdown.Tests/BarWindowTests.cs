@@ -185,7 +185,11 @@ public class BarWindowTests
     public void DirectionsCanBeTyped_OnlyWhileItWorks_AndAreNotLostAtTheEnd()
     {
         Assert.That(Part<Border>("SteerPanel").Visibility, Is.EqualTo(Visibility.Collapsed));
+        Assert.That(Part<Button>("SteerButton").Visibility, Is.EqualTo(Visibility.Collapsed));
         _bar.ShowWorking(true, "iş");
+        Assert.That(Part<Button>("SteerButton").Visibility, Is.EqualTo(Visibility.Visible));
+        Assert.That(Part<Border>("SteerPanel").Visibility, Is.EqualTo(Visibility.Collapsed));
+        Part<Button>("SteerButton").RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
         Assert.That(Part<Border>("SteerPanel").Visibility, Is.EqualTo(Visibility.Visible));
         Part<TextBox>("Steer").Text = "bir de tarihi yaz";
         _bar.ShowResult(new RunResult(Ending.Finished, "Bitti.", 1, 0, TimeSpan.Zero));
@@ -193,11 +197,12 @@ public class BarWindowTests
     }
 
     [Test]
-    public void OnlyTheLastThreeSteps_AreShown()
+    public void OnlyTheLatestStep_IsShown_InCompactBar()
     {
+        Assert.That(_bar.Width, Is.LessThanOrEqualTo(420));
         _bar.ShowWorking(true, "iş");
         foreach (var step in new[] { "1", "2", "2", "3", "4" }) _bar.AddStep(step);
-        Assert.That(Part<StackPanel>("Steps").Children.OfType<TextBlock>().Select(t => t.Text), Is.EqualTo(new[] { "2", "3", "4" }));
+        Assert.That(Part<StackPanel>("Steps").Children.OfType<TextBlock>().Select(t => t.Text), Is.EqualTo(new[] { "4" }));
     }
 
     [Test]

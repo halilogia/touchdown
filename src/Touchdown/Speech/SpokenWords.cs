@@ -19,8 +19,11 @@ internal static class SpokenWords
 
     public static bool IsApproval(string text) => Approvals.Contains(Plain(text));
 
-    /// <summary>A single word is more often a cough or somebody else than an instruction.</summary>
+    /// <summary>A single word is more often a cough or somebody else than an instruction when idle.</summary>
     public static bool IsInstruction(string text) => Plain(text).Contains(' ');
+
+    /// <summary>While a task is actively running, a single meaningful word (e.g. "bekle", "kaydır", "kapat") can steer it.</summary>
+    public static bool IsSteering(string text) => Plain(text).Length >= 4;
 
     private static string Plain(string text) => string.Join(' ', new string(text.ToLower(CultureInfo.GetCultureInfo("tr-TR"))
         .Select(c => char.IsLetterOrDigit(c) ? c : ' ').ToArray()).Split(' ', StringSplitOptions.RemoveEmptyEntries));

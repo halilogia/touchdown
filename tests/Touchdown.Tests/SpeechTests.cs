@@ -30,6 +30,31 @@ public class SpeechTests
         Assert.That(Say((8.2, false, false)).Reached);
     }
 
+    [Test]
+    public void DuringTask_EndsQuicklyAfterSpeech_AndIgnoresQuietFanNoise()
+    {
+        var end = new SpeechEnd(duringTask: true);
+        for (double t = 0; t < 1.0; t += 0.1) end.Add(0.1, true, true, true);
+        for (double t = 0; t < 1.0; t += 0.1) end.Add(0.1, false, false, true);
+        Assert.That(end.Reached, Is.True);
+
+        var noisy = new SpeechEnd(duringTask: true);
+        for (double t = 0; t < 1.0; t += 0.1) noisy.Add(0.1, true, true, true);
+        for (double t = 0; t < 2.1; t += 0.1) noisy.Add(0.1, true, false, true);
+        Assert.That(noisy.Reached, Is.True);
+
+        Assert.That(SpeechRecognizer.Utterance.IsSpeechLevel(0.015f, 0.02f), Is.False, "quiet room/fan hiss must not count as speech");
+        Assert.That(SpeechRecognizer.Utterance.IsSpeechLevel(0.05f, 0.02f), Is.True);
+    }
+
+    [TestCase("bekle", true)]
+    [TestCase("kaydır", true)]
+    [TestCase("kapat", true)]
+    [TestCase("eh", false)]
+    [TestCase("a", false)]
+    public void SingleWordSteering_AcceptsMeaningfulWords_AndDropsNoiseBlips(string text, bool accepted) =>
+        Assert.That(SpokenWords.IsSteering(text), Is.EqualTo(accepted));
+
     [TestCase("Dur.", true)]
     [TestCase("dur artık", true)]
     [TestCase("Müziği durdur", false)]

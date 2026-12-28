@@ -42,6 +42,8 @@ internal sealed class SpeechRecognizer : IDisposable
         /// <summary>How loud the last piece was, from 0 to 1.</summary>
         public float Level { get; private set; }
 
+        internal static bool IsSpeechLevel(float loudest, float peak) => loudest > Math.Max(peak * 0.25f, 0.03f);
+
         public void Feed(float[] samples)
         {
             float loudest = 0;
@@ -52,7 +54,7 @@ internal sealed class SpeechRecognizer : IDisposable
             Level = Math.Min(1, loudest * gain / TargetPeak);
             _stream.AcceptWaveform(sampleRate, Array.ConvertAll(samples, s => s * gain));
             bool newText = Decode();
-            End.Add((double)samples.Length / sampleRate, loudest > _peak * 0.2f, newText, Text.Length > 0);
+            End.Add((double)samples.Length / sampleRate, IsSpeechLevel(loudest, _peak), newText, Text.Length > 0);
         }
 
         public string Finish()
@@ -81,13 +83,15 @@ internal sealed class SpeechRecognizer : IDisposable
 internal sealed class SpeechEnd(bool duringTask = false)
 {
     // Long tasks are said with pauses for thought, so a short breath must not start the task.
-    private readonly double _quietAfterSpeech = duringTask ? 1.4 : 1.8;
-    private const double UnchangedText = 0.8, NoisyRoom = 3.5, NothingSaid = 8, Longest = 60;
+    private readonly double _quietAfterSpeech = duringTask ? 0.9 : 1.8;
+    private readonly double _unchangedText = duringTask ? 0.5 : 0.8;
+    private readonly double _noisyRoom = duringTask ? 2.0 : 3.5;
+    private const double NothingSaid = 8, Longest = 60;
     private double _time, _lastLoud, _lastText;
     private bool _hasText;
 
     public bool Reached => _time >= Longest || (_hasText
-        ? (_time - _lastLoud >= _quietAfterSpeech && _time - _lastText >= UnchangedText) || _time - _lastText >= NoisyRoom
+        ? (_time - _lastLoud >= _quietAfterSpeech && _time - _lastText >= _unchangedText) || _time - _lastText >= _noisyRoom
         // During a task the round starts over here, which must not cut into words that just began.
         : _time >= NothingSaid && (!duringTask || _time - _lastLoud >= 1));
 

@@ -52,7 +52,7 @@ public partial class BarWindow : Window, IUserSurface
         Texts.Language = _settings.Language ?? SystemDefault;
         ShowTexts();
         SourceInitialized += (_, _) => Prepare();
-        Loaded += (_, _) => { Left = SystemParameters.WorkArea.Left + (SystemParameters.WorkArea.Width - ActualWidth) / 2; Top = SystemParameters.WorkArea.Top + 10; Goal.Focus(); };
+        Loaded += (_, _) => { Left = SystemParameters.WorkArea.Left + (SystemParameters.WorkArea.Width - ActualWidth) / 2; Top = SystemParameters.WorkArea.Top + 6; Goal.Focus(); };
         Closing += (_, e) =>
         {
             _closing = true;
@@ -88,6 +88,7 @@ public partial class BarWindow : Window, IUserSurface
         System.Windows.Automation.AutomationProperties.SetName(Goal, T("Yapılacak iş", "Task"));
         StopButton.Content = T("Durdur", "Stop");
         SteerHint.Text = T("Yön ver veya soru sor…", "Give a direction or ask…");
+        Label(SteerButton, T("Yazarak yön ver", "Type a direction"));
         System.Windows.Automation.AutomationProperties.SetName(Steer, T("Çalışırken yön ver", "Give a direction while it works"));
         StopButton.ToolTip = T("Esc'ye iki kez basmak da durdurur", "Pressing Esc twice also stops");
         Hint.Text = IdleHint;
@@ -292,6 +293,7 @@ public partial class BarWindow : Window, IUserSurface
         bool on = _following is not null;
         MicButton.Foreground = on ? (Brush)FindResource("Amber") : Foreground;
         Label(MicButton, on ? T("Dinliyorum; kapatmak için tıkla", "Listening; click to turn off")
+            : !Speech.IsInstalled && _working ? T("Sesle yön vermek için tıkla (68 MB model bir kez iner)", "Click to steer by voice (downloads 68 MB model once)")
             : _working ? T("Çalışırken beni dinle", "Listen while working")
             : T("Beni dinle", "Listen to me"));
         ShowHeard("");
@@ -315,8 +317,14 @@ public partial class BarWindow : Window, IUserSurface
         try
         {
             var model = Speech;
-            if (!model.IsInstalled) await model.InstallAsync(Http, _ => { }, stop);
-            await _voice.FollowAsync(model, text => Dispatcher.BeginInvoke(() => { if (!stop.IsCancellationRequested) Heard(text); }), stop);
+            if (!model.IsInstalled)
+                await model.InstallAsync(Http,
+                    mb => Dispatcher.BeginInvoke(() => { if (!stop.IsCancellationRequested) ShowHeard(T($"Ses modeli iniyor… {mb:0} / 68 MB", $"Downloading speech model… {mb:0} / 68 MB")); }),
+                    stop);
+            await _voice.FollowAsync(model,
+                text => Dispatcher.BeginInvoke(() => { if (!stop.IsCancellationRequested) Heard(text); }),
+                stop,
+                partial: text => Dispatcher.BeginInvoke(() => { if (!stop.IsCancellationRequested && _running is not null) ShowHeard($"“{text}…”"); }));
         }
         catch (OperationCanceledException) { }
         catch (Exception error) when (!stop.IsCancellationRequested)
@@ -349,7 +357,8 @@ public partial class BarWindow : Window, IUserSurface
             if (SpokenWords.IsStop(text)) { ShowHeard($"“{text}”"); _running.Cancel(); }
             else if (_question is not null && SpokenWords.IsRefusal(text)) _question.TrySetResult(false);
             else if (_question is not null && SpokenWords.IsApproval(text)) ApproveByKey();
-            else if (SpokenWords.IsInstruction(text)) { ShowHeard($"“{text}”"); _runner?.Tell(text); }
+            else if (SpokenWords.IsInstruction(text) || SpokenWords.IsSteering(text)) { ShowHeard($"“{text}”"); _runner?.Tell(text); }
+            else ShowHeard("");
             return;
         }
         if (_listening is not null || SpokenWords.IsStop(text) || !SpokenWords.IsInstruction(text) || Goal.Text.Trim().Length > 0) return;
@@ -384,12 +393,27 @@ public partial class BarWindow : Window, IUserSurface
         if (_lastOther != IntPtr.Zero) Native.SetForegroundWindow(_lastOther);
     }
 
+    private void OnSteerToggle(object sender, RoutedEventArgs e)
+    {
+        if (SteerPanel.Visibility == Visibility.Visible)
+        {
+            SteerPanel.Visibility = Visibility.Collapsed;
+            LeaveSteering();
+            return;
+        }
+        SteerPanel.Visibility = Visibility.Visible;
+        Native.SetExtendedStyle(_handle, Native.NoActivate, false);
+        Activate();
+        Steer.Focus();
+    }
+
     private void OnSteerKey(object sender, KeyEventArgs e)
     {
         if (e.Key is not (Key.Enter or Key.Escape)) return;
         e.Handled = true;
         var words = e.Key == Key.Enter ? Steer.Text.Trim() : "";
         Steer.Clear();
+        SteerPanel.Visibility = Visibility.Collapsed;
         LeaveSteering();
         if (words.Length == 0) return;
         ShowHeard($"“{words}”");
@@ -488,13 +512,12 @@ public partial class BarWindow : Window, IUserSurface
         SetDot(paused ? "#A9A69E" : "#F2B84B", !paused);
     }
 
-    /// <summary>The newest step is bright, the two before it are dim.</summary>
+    /// <summary>Shows only the latest step in one compact line so the bar stays slim.</summary>
     internal void AddStep(string? text)
     {
         if (string.IsNullOrWhiteSpace(text) || (Steps.Children.Count > 0 && ((TextBlock)Steps.Children[^1]).Text == text)) return;
-        foreach (TextBlock older in Steps.Children) older.Foreground = (Brush)FindResource("Quiet");
-        Steps.Children.Add(new TextBlock { Text = text, ToolTip = text, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(0, 1, 0, 2), Foreground = Foreground });
-        if (Steps.Children.Count > 3) Steps.Children.RemoveAt(0);
+        Steps.Children.Clear();
+        Steps.Children.Add(new TextBlock { Text = text, ToolTip = text, FontSize = 12, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(0, 1, 0, 1), Foreground = (Brush)FindResource("Quiet") });
         Motion.Reveal(StepsPanel, true);
     }
 
@@ -565,7 +588,8 @@ public partial class BarWindow : Window, IUserSurface
         // While working the bar never takes the keyboard, so typed text goes to the program in front.
         Native.SetExtendedStyle(_handle, Native.NoActivate, working);
         Goal.Visibility = StartButton.Visibility = working ? Visibility.Collapsed : Visibility.Visible;
-        SteerPanel.Visibility = WorkText.Visibility = StopButton.Visibility = working ? Visibility.Visible : Visibility.Collapsed;
+        WorkText.Visibility = StopButton.Visibility = SteerButton.Visibility = working ? Visibility.Visible : Visibility.Collapsed;
+        SteerPanel.Visibility = Visibility.Collapsed;
         SettingsItem.IsEnabled = !working;
         _tray?.SetWorking(working);
         TitleText.Text = string.Join(' ', goal.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));

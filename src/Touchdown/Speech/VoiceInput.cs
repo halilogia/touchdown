@@ -44,7 +44,7 @@ internal sealed class VoiceInput : IDisposable
     }
 
     /// <summary>Keeps listening while a task runs and hands over every remark. Ends only when cancelled.</summary>
-    public async Task FollowAsync(SpeechModel model, Action<string> said, CancellationToken cancel)
+    public async Task FollowAsync(SpeechModel model, Action<string> said, CancellationToken cancel, Action<string>? partial = null)
     {
         var sound = Channel.CreateUnbounded<float[]>();
         var played = Channel.CreateUnbounded<float[]>();
@@ -54,17 +54,18 @@ internal sealed class VoiceInput : IDisposable
         {
             var recognizer = await LoadAsync(model).WaitAsync(cancel);
             using var own = speakers is null ? null : new PlayedSpeech(recognizer, played.Reader, speakers.WaveFormat.SampleRate);
-            await Task.Run(() => SplitAsync(recognizer, sound.Reader, said, cancel, own), CancellationToken.None);
+            await Task.Run(() => SplitAsync(recognizer, sound.Reader, said, cancel, own, partial), CancellationToken.None);
         }
         catch (OperationCanceledException) { }
         catch (MmException error) { throw new InvalidOperationException(T("Mikrofon bağlantısı kesildi.", "The microphone was disconnected."), error); }
         finally { microphone.StopRecording(); }
     }
 
-    internal static async Task SplitAsync(SpeechRecognizer recognizer, ChannelReader<float[]> sound, Action<string> said, CancellationToken cancel, PlayedSpeech? played = null)
+    internal static async Task SplitAsync(SpeechRecognizer recognizer, ChannelReader<float[]> sound, Action<string> said, CancellationToken cancel, PlayedSpeech? played = null, Action<string>? partial = null)
     {
         var remark = recognizer.Begin(duringTask: true);
         double length = 0;
+        string lastPartial = "";
         try
         {
             await foreach (var piece in sound.ReadAllAsync(cancel))
@@ -73,11 +74,17 @@ internal sealed class VoiceInput : IDisposable
                 length += seconds;
                 played?.Advance(seconds);
                 remark.Feed(piece);
+                if (remark.Text.Length > 0 && remark.Text != lastPartial)
+                {
+                    lastPartial = remark.Text;
+                    partial?.Invoke(lastPartial);
+                }
                 // A plain stop always counts, even if the PC said it.
                 if (remark.End.TextSettled && SpokenWords.IsStop(remark.Text)) said(remark.Text);
                 else if (!remark.End.Reached) continue;
                 else if (remark.Text.Length > 0 && EchoText.Without(remark.Finish(), played?.During(length) ?? "") is { Length: > 0 } own) said(own);
                 length = 0;
+                lastPartial = "";
                 remark.Dispose();
                 remark = recognizer.Begin(duringTask: true);
             }
