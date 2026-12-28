@@ -58,7 +58,7 @@ jobs:
           New-Item -ItemType Directory -Force -Path dist | Out-Null
           $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
           if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress }
-          & $iscc "/DMyAppVersion=${{ steps.meta.outputs.version }}" "/DPublishDir=..\out\Touchdown" "/O..\dist" "installer\Touchdown.iss"
+          & $iscc "/DMyAppVersion=${{ steps.meta.outputs.version }}" "/DPublishDir=..\out\Touchdown" "/O$PWD\dist" "installer\Touchdown.iss"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $zip = "dist/Touchdown-${{ steps.meta.outputs.tag }}-win-x64.zip"
           Compress-Archive -Path out/Touchdown -DestinationPath $zip -Force
