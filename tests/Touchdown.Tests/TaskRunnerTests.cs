@@ -492,6 +492,14 @@ public class TaskRunnerTests
     }
 
     [Test]
+    public void ClickRestoreGuard_RestoresNormalClicks_AndSkipsLongHolds()
+    {
+        Assert.That(InputSender.ShouldRestoreCursor(0), Is.True);
+        Assert.That(InputSender.ShouldRestoreCursor(150), Is.True);
+        Assert.That(InputSender.ShouldRestoreCursor(500), Is.False);
+    }
+
+    [Test]
     public async Task ClipboardPaste_SetsNormalizedTextDuringPaste_AndRestoresPrevious()
     {
         var before = ClipboardPaste.ReadUnicodeText();

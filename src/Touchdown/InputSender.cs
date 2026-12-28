@@ -30,27 +30,59 @@ internal static class InputSender
     }
 
     private const int ShortPress = 35, Glides = 10; // milliseconds between two positions of a gliding pointer
+    private static int _agentX, _agentY;
+    private static bool _hasAgentPos;
+
+    internal static bool ShouldRestoreCursor(int holdMs) => holdMs <= 200;
+
+    private static async Task VisualGlideAsync(int x, int y, Pace pace, Action<int, int>? moveVisual, CancellationToken ct)
+    {
+        if (pace.GlideMs > 0 && _hasAgentPos && moveVisual is not null)
+        {
+            int fromX = _agentX, fromY = _agentY;
+            int steps = pace.GlideMs / Glides;
+            for (int i = 1; i < steps; i++)
+            {
+                double part = (1 - Math.Cos(Math.PI * i / steps)) / 2; // slow at both ends
+                moveVisual(fromX + (int)((x - fromX) * part), fromY + (int)((y - fromY) * part));
+                await Task.Delay(Glides, ct);
+            }
+        }
+        moveVisual?.Invoke(x, y);
+        (_agentX, _agentY, _hasAgentPos) = (x, y, true);
+    }
 
     /// <param name="holdMs">How long the button stays down. 0 is a normal click.</param>
-    public static async Task ClickAsync(int x, int y, string op, int holdMs, Pace pace, CancellationToken ct)
+    public static async Task ClickAsync(int x, int y, string op, int holdMs, Pace pace, CancellationToken ct,
+        Action<int, int>? moveVisual = null, Action<int, int>? onClick = null)
     {
         var (down, up) = op switch { "right_click" => (RightDown, RightUp), "middle_click" => (MiddleDown, MiddleUp), _ => (LeftDown, LeftUp) };
         int times = op == "double_click" ? 2 : 1;
-        await GlideAsync(x, y, pace, ct);
+        await VisualGlideAsync(x, y, pace, moveVisual, ct);
+        onClick?.Invoke(x, y);
         await Task.Delay(pace.Of(40), ct);
-        for (int i = 0; i < times; i++)
+        bool hasSaved = Native.GetCursorPos(out var saved);
+        try
         {
-            Mouse(down);
-            try { await Task.Delay(Math.Max(ShortPress, holdMs), holdMs > 0 ? ct : CancellationToken.None); }
-            finally { Mouse(up); }
-            if (i + 1 < times) await Task.Delay(60, ct);
+            Native.SetCursorPos(x, y);
+            for (int i = 0; i < times; i++)
+            {
+                Mouse(down);
+                try { await Task.Delay(Math.Max(ShortPress, holdMs), holdMs > 0 ? ct : CancellationToken.None); }
+                finally { Mouse(up); }
+                if (i + 1 < times) await Task.Delay(60, ct);
+            }
+        }
+        finally
+        {
+            if (hasSaved && ShouldRestoreCursor(holdMs)) Native.SetCursorPos(saved.X, saved.Y);
         }
     }
 
     public static void Move(int x, int y) => Native.SetCursorPos(x, y);
 
-    /// <summary>Moves the pointer so that the user can follow it, or at once when the pace has no glide.</summary>
-    public static async Task GlideAsync(int x, int y, Pace pace, CancellationToken ct)
+    /// <summary>Moves the real pointer and visual cursor for hover actions (such as reading a tooltip).</summary>
+    public static async Task GlideAsync(int x, int y, Pace pace, CancellationToken ct, Action<int, int>? moveVisual = null)
     {
         if (pace.GlideMs > 0 && Native.GetCursorPos(out var from))
         {
@@ -58,37 +90,65 @@ internal static class InputSender
             for (int i = 1; i < steps; i++)
             {
                 double part = (1 - Math.Cos(Math.PI * i / steps)) / 2; // slow at both ends
-                Native.SetCursorPos(from.X + (int)((x - from.X) * part), from.Y + (int)((y - from.Y) * part));
+                int cx = from.X + (int)((x - from.X) * part), cy = from.Y + (int)((y - from.Y) * part);
+                Native.SetCursorPos(cx, cy);
+                moveVisual?.Invoke(cx, cy);
                 await Task.Delay(Glides, ct);
             }
         }
         Native.SetCursorPos(x, y);
+        moveVisual?.Invoke(x, y);
+        (_agentX, _agentY, _hasAgentPos) = (x, y, true);
     }
 
-    public static async Task DragAsync(int x, int y, int x2, int y2, Pace pace, CancellationToken ct)
+    public static async Task DragAsync(int x, int y, int x2, int y2, Pace pace, CancellationToken ct,
+        Action<int, int>? moveVisual = null, Action<int, int>? onClick = null)
     {
-        await GlideAsync(x, y, pace, ct);
+        await VisualGlideAsync(x, y, pace, moveVisual, ct);
+        onClick?.Invoke(x, y);
         await Task.Delay(pace.Of(60), ct);
-        Mouse(LeftDown);
+        bool hasSaved = Native.GetCursorPos(out var saved);
         try
         {
-            for (int i = 1; i <= 12; i++)
+            Native.SetCursorPos(x, y);
+            Mouse(LeftDown);
+            try
             {
-                await Task.Delay(pace.Of(15), ct);
-                Native.SetCursorPos(x + (x2 - x) * i / 12, y + (y2 - y) * i / 12);
+                for (int i = 1; i <= 12; i++)
+                {
+                    await Task.Delay(pace.Of(15), ct);
+                    int cx = x + (x2 - x) * i / 12, cy = y + (y2 - y) * i / 12;
+                    Native.SetCursorPos(cx, cy);
+                    moveVisual?.Invoke(cx, cy);
+                }
+                await Task.Delay(pace.Of(60), ct);
             }
-            await Task.Delay(pace.Of(60), ct);
+            finally { Mouse(LeftUp); }
+            (_agentX, _agentY, _hasAgentPos) = (x2, y2, true);
         }
-        finally { Mouse(LeftUp); }
+        finally
+        {
+            if (hasSaved) Native.SetCursorPos(saved.X, saved.Y);
+        }
     }
 
-    public static async Task ScrollAsync(int x, int y, int notches, CancellationToken ct)
+    public static async Task ScrollAsync(int x, int y, int notches, CancellationToken ct, Action<int, int>? moveVisual = null)
     {
-        Native.SetCursorPos(x, y);
-        for (int i = 0; i < Math.Min(Math.Abs(notches), 30); i++)
+        moveVisual?.Invoke(x, y);
+        (_agentX, _agentY, _hasAgentPos) = (x, y, true);
+        bool hasSaved = Native.GetCursorPos(out var saved);
+        try
         {
-            Mouse(Wheel, notches > 0 ? unchecked((uint)-120) : 120);
-            await Task.Delay(20, ct);
+            Native.SetCursorPos(x, y);
+            for (int i = 0; i < Math.Min(Math.Abs(notches), 30); i++)
+            {
+                Mouse(Wheel, notches > 0 ? unchecked((uint)-120) : 120);
+                await Task.Delay(20, ct);
+            }
+        }
+        finally
+        {
+            if (hasSaved) Native.SetCursorPos(saved.X, saved.Y);
         }
     }
 

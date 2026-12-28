@@ -29,7 +29,7 @@ Agents tend to stop halfway through long tasks and call them done. Touchdown is 
 - **Remembers what it reads.** In a long page or chat it writes down what each screen says before scrolling on, and answers from all of it.
 - **Waiting is free.** While a page loads or an opponent thinks, the program watches the screen itself without asking the model.
 - **No steps for an old screen.** If the other side acted while the model was thinking, the outdated step is dropped and decided again.
-- **Mouse pause is optional.** Moving the mouse or pressing keys does not pause a running task by default; you can turn pause-on-touch on in Settings → General. Stop or Esc twice ends the running task without closing the session.
+- **Own cursor, optional mouse pause.** Touchdown shows its own amber cursor while working and returns your mouse cursor where you left it after clicks, drags and scrolls. Moving the mouse or pressing keys does not pause a running task by default; you can turn pause-on-touch on in Settings → General. Stop or Esc twice ends the running task without closing the session.
 - **A fixed limit.** At your dollar limit, 300 steps or 60 minutes every task pauses and asks whether to go on for the same amount. The dollar limit is checked before each step, so it can be exceeded slightly.
 
 In one real run it took over a chess game against Stockfish level 1 on Lichess and won it by checkmate: 24 steps, 3 min 53 s, $0.031 with Claude Haiku 5.5. The play itself was weak; that run is where the outdated-step problem was found.

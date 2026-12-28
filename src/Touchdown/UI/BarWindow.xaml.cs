@@ -577,7 +577,7 @@ public partial class BarWindow : Window, IUserSurface
         UpdatePanel.Visibility = !working && _availableUpdate is not null && !_updateDismissed ? Visibility.Visible : Visibility.Collapsed;
         ShowButtons();
         ShowFollowing();
-        if (!working) ShowHeard("");
+        if (!working) { ShowHeard(""); _ring.HideCursor(); }
         SetDot("#F2B84B", working);
     }
 
@@ -635,6 +635,7 @@ public partial class BarWindow : Window, IUserSurface
     }
 
     public void PointAt(int x, int y) => Dispatcher.BeginInvoke(() => _ring.ShowAt(x, y));
+    public void MovePointer(int x, int y) => Dispatcher.BeginInvoke(() => _ring.MoveTo(x, y));
 
     public void Draw(Drawing drawing) => Dispatcher.BeginInvoke(() => _drawings.Draw(drawing));
     public void ClearDrawings() => Dispatcher.BeginInvoke(_drawings.Clear);

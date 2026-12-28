@@ -23,7 +23,7 @@ Bilgisayar kullanan ajanlar uzun işi yarıda bırakıp "bitti" diyebiliyor. Tou
 - **Okuduğunu unutmaz.** Uzun sayfa veya sohbette kaydırmadan önce her ekranda yazanı not eder, cevabı hepsinden çıkarır.
 - **Beklemek ücretsiz.** Sayfa açılırken veya rakip düşünürken ekranı program izler, model çağrılmaz.
 - **Eski ekrana göre adım atılmaz.** Model düşünürken karşı taraf bir şey yaptıysa eskiyen adım atılır, yeniden karar verilir.
-- **Fare hareketinde duraklama isteğe bağlı.** Varsayılan olarak fare veya klavyeye dokununca iş duraklamaz; istersen Ayarlar → Genel bölümünden açabilirsin. Durdur düğmesi veya iki kez Esc çalışan işi bitirir, oturumu kapatmaz.
+- **Kendi imleci ve isteğe bağlı fare duraklatması.** Touchdown çalışırken kendi sarı imlecini gösterir; tıklama, sürükleme ve kaydırma bitince gerçek fareni bıraktığın yere geri koyar. Varsayılan olarak fare veya klavyeye dokununca iş duraklamaz; istersen Ayarlar → Genel bölümünden açabilirsin. Durdur düğmesi veya iki kez Esc çalışan işi bitirir, oturumu kapatmaz.
 - **Kesin sınır.** Her iş senin dolar sınırında, 300 adımda veya 60 dakikada durur ve aynı miktar kadar daha sürsün mü diye sorar. Dolar sınırına her adımın başında bakıldığı için az miktarda aşılabilir.
 
 ## Kullanım

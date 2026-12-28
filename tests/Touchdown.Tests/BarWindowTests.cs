@@ -260,6 +260,21 @@ public class BarWindowTests
     }
 
     [Test]
+    public void AgentCursor_MovesClicksAndHidesCleanly()
+    {
+        var cursor = new PointerRing();
+        try
+        {
+            cursor.Show();
+            cursor.MoveTo(300, 300);
+            Assert.That(cursor.Opacity, Is.EqualTo(1));
+            cursor.ShowAt(350, 350);
+            cursor.HideCursor();
+        }
+        finally { cursor.Close(); }
+    }
+
+    [Test]
     public void Settings_OpenInBothLanguages_AndMarkTheChosenModel()
     {
         foreach (var language in new[] { Texts.English, Texts.Turkish })

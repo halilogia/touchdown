@@ -12,6 +12,7 @@ public interface IUserSurface
     /// <summary>Lets clicks fall through the bar until disposed, so the agent can reach what is under it but never the bar itself.</summary>
     IDisposable StepAside();
     void PointAt(int x, int y);
+    void MovePointer(int x, int y) => PointAt(x, y);
     void Draw(Drawing drawing);
     void ClearDrawings();
 }
@@ -203,18 +204,17 @@ public sealed class WindowsDesktop(IUserSurface user, ActionSpeed speed = Action
             if (risky && !await user.AskAsync((string.IsNullOrEmpty(name) ? T("Adı okunamayan bu düğmeye tıklansın mı?", "Click this button without a readable name?") : T($"\"{name}\" düğmesine tıklansın mı?", $"Click \"{name}\"?")) + $"\n{T("Pencere", "Window")}: {view.Window}", ct)) return Refused;
         }
 
-        user.PointAt(px, py);
         using var aside = user.StepAside();
         switch (action.Op)
         {
             case "click" or "double_click" or "right_click" or "middle_click":
-                await InputSender.HoldAsync(held, () => InputSender.ClickAsync(px, py, action.Op, Math.Clamp(action.Amount, 0, LongestHold), _pace, ct));
+                await InputSender.HoldAsync(held, () => InputSender.ClickAsync(px, py, action.Op, Math.Clamp(action.Amount, 0, LongestHold), _pace, ct, user.MovePointer, user.PointAt));
                 break;
-            case "move": await InputSender.GlideAsync(px, py, _pace, ct); break;
-            case "scroll": await InputSender.ScrollAsync(px, py, action.Amount, ct); break;
+            case "move": await InputSender.GlideAsync(px, py, _pace, ct, user.MovePointer); break;
+            case "scroll": await InputSender.ScrollAsync(px, py, action.Amount, ct, user.MovePointer); break;
             case "drag":
                 if (action.X2 < 0 || action.Y2 < 0 || action.X2 >= view.Width || action.Y2 >= view.Height) return new(false, "the drag ends outside the screenshot");
-                await InputSender.HoldAsync(held, () => InputSender.DragAsync(px, py, (int)(action.X2 * back), (int)(action.Y2 * back), _pace, ct));
+                await InputSender.HoldAsync(held, () => InputSender.DragAsync(px, py, (int)(action.X2 * back), (int)(action.Y2 * back), _pace, ct, user.MovePointer, user.PointAt));
                 break;
             default: return new(false, $"unknown op {action.Op}");
         }
