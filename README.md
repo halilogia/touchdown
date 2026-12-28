@@ -38,7 +38,7 @@ In one real run it took over a chess game against Stockfish level 1 on Lichess a
 
 You need Windows 10 (2004 or later) or 11, 64-bit, and an OpenRouter key.
 
-1. Download and run `Touchdown-win-Setup.exe` from the [latest release](https://github.com/halilogia/touchdown/releases/latest) (a portable zip is also there). The program is not signed, so Windows may warn that the publisher is unknown. Releases are built by [GitHub Actions](.github/workflows/release.yml) from the source shown here.
+1. Download and run `Touchdown-Setup.exe` from the [latest release](https://github.com/halilogia/touchdown/releases/latest) (a portable zip is also there). The program is not signed, so Windows may warn that the publisher is unknown. Releases are built by [GitHub Actions](.github/workflows/release.yml) from the source shown here.
 2. Touchdown appears in the system tray (hidden icons) and checks for new releases automatically so you can update in one click.
 3. Open the menu (…) → Settings → Model, paste your key, choose the language, and give it a task.
 
@@ -109,4 +109,4 @@ Main screen only. It does not speak. Windows that run as administrator cannot be
 
 ## License
 
-[GPL-3.0](LICENSE). Uses [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) (Apache-2.0), [NAudio](https://github.com/naudio/NAudio) (MIT) and [Velopack](https://github.com/velopack/velopack) (MIT).
+[GPL-3.0](LICENSE). Uses [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) (Apache-2.0) and [NAudio](https://github.com/naudio/NAudio) (MIT).

@@ -1,6 +1,5 @@
 using System.Diagnostics;
 using Touchdown.UI;
-using Velopack;
 
 namespace Touchdown;
 
@@ -9,7 +8,6 @@ internal static class Program
     [STAThread]
     private static void Main(string[] args)
     {
-        VelopackApp.Build().Run();
         if (args.Contains("kontrol"))
         {
             SelfCheckAsync().GetAwaiter().GetResult();

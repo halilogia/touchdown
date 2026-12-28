@@ -493,6 +493,26 @@ public class TaskRunnerTests
     }
 
     [Test]
+    public void AppUpdater_SelectsSetupAssetFromReleaseJson()
+    {
+        const string json = """
+            {
+              "tag_name": "v0.12.0",
+              "html_url": "https://github.com/halilogia/touchdown/releases/tag/v0.12.0",
+              "assets": [
+                { "name": "Touchdown-v0.12.0-win-x64.zip", "browser_download_url": "https://github.com/halilogia/touchdown/releases/download/v0.12.0/Touchdown-v0.12.0-win-x64.zip" },
+                { "name": "Touchdown-Setup.exe", "browser_download_url": "https://github.com/halilogia/touchdown/releases/download/v0.12.0/Touchdown-Setup.exe" }
+              ]
+            }
+            """;
+        var update = AppUpdater.ParseRelease(json, new Version(0, 11, 25));
+        Assert.That(update, Is.Not.Null);
+        Assert.That(update!.Version, Is.EqualTo("0.12.0"));
+        Assert.That(update.SetupUrl, Is.EqualTo("https://github.com/halilogia/touchdown/releases/download/v0.12.0/Touchdown-Setup.exe"));
+        Assert.That(AppUpdater.ParseRelease(json, new Version(0, 12, 0)), Is.Null);
+    }
+
+    [Test]
     public void PlanReader_ExtractsPartialMessageWhileStreaming()
     {
         Assert.That(PlanReader.PartialMessage("""{"observation":"o","actions":[{"op":"type","text":"yok"}],"status":"reply","message":"Evet. """), Is.EqualTo("Evet. "));

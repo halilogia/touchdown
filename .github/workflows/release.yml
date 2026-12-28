@@ -5,6 +5,7 @@ on:
     paths:
       - "src/**"
       - "assets/**"
+      - "installer/**"
       - ".github/workflows/release.yml"
       - ".github/release-notes.md"
       - "THIRD-PARTY-NOTICES.txt"
@@ -45,33 +46,21 @@ jobs:
 
       - name: Publish
         if: steps.meta.outputs.should_release == 'true'
-        run: dotnet publish src/Touchdown -c Release -r win-x64 --self-contained true -p:PublishSingleFile=false -p:DebugType=none -o out/Touchdown
+        run: dotnet publish src/Touchdown -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -p:DebugType=none -o out/Touchdown
 
-      - name: Pack and publish Velopack release
+      - name: Build Setup and publish release
         if: steps.meta.outputs.should_release == 'true'
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           Copy-Item LICENSE, THIRD-PARTY-NOTICES.txt out/Touchdown
-          dotnet tool install -g vpk --version 1.2.161
-          vpk download github --repoUrl "https://github.com/${{ github.repository }}" --token $env:GH_TOKEN --outputDir Releases
-          if ($LASTEXITCODE -ne 0) { $global:LASTEXITCODE = 0; Write-Host "No previous Velopack release found; building full package." }
-          vpk pack `
-            --packId Touchdown `
-            --packVersion "${{ steps.meta.outputs.version }}" `
-            --packDir out/Touchdown `
-            --mainExe Touchdown.exe `
-            --packTitle Touchdown `
-            --icon assets/touchdown.ico `
-            --outputDir Releases
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress }
+          & $iscc "/DMyAppVersion=${{ steps.meta.outputs.version }}" "/DPublishDir=..\out\Touchdown" "/O..\dist" "installer\Touchdown.iss"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          vpk upload github `
-            --repoUrl "https://github.com/${{ github.repository }}" --token $env:GH_TOKEN `
-            --outputDir Releases `
-            --tag "${{ steps.meta.outputs.tag }}" `
-            --releaseName "Touchdown ${{ steps.meta.outputs.tag }}" `
-            --publish `
-            --merge
+          $zip = "dist/Touchdown-${{ steps.meta.outputs.tag }}-win-x64.zip"
+          Compress-Archive -Path out/Touchdown -DestinationPath $zip -Force
+          gh release create "${{ steps.meta.outputs.tag }}" dist/Touchdown-Setup.exe $zip --title "Touchdown ${{ steps.meta.outputs.tag }}" --notes-file .github/release-notes.md
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          gh release edit "${{ steps.meta.outputs.tag }}" --notes-file .github/release-notes.md

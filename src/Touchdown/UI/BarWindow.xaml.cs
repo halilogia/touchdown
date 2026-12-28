@@ -711,7 +711,7 @@ public partial class BarWindow : Window, IUserSurface
         InstallUpdateButton.Content = T("İndiriliyor…", "Downloading…");
         try
         {
-            bool restart = await AppUpdater.InstallAndRestartAsync(update,
+            bool restart = await AppUpdater.InstallAndRestartAsync(Http, update,
                 p => Dispatcher.BeginInvoke(() => InstallUpdateButton.Content = T($"İndiriliyor… %{p}", $"Downloading… {p}%")),
                 CancellationToken.None);
             if (restart) { Close(); return; }

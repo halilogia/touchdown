@@ -30,7 +30,7 @@ Bilgisayar kullanan ajanlar uzun işi yarıda bırakıp "bitti" diyebiliyor. Tou
 
 64 bit Windows 10 (2004 ve sonrası) veya 11 ve bir OpenRouter anahtarı gerekir.
 
-1. [Son sürümden](https://github.com/halilogia/touchdown/releases/latest) `Touchdown-win-Setup.exe` dosyasını indirip çalıştır (taşınabilir zip de bulunur). Program imzalı olmadığı için Windows yayıncının bilinmediğini söyleyebilir. Sürümleri buradaki koddan [GitHub Actions](.github/workflows/release.yml) derler.
+1. [Son sürümden](https://github.com/halilogia/touchdown/releases/latest) `Touchdown-Setup.exe` dosyasını indirip çalıştır (taşınabilir zip de bulunur). Program imzalı olmadığı için Windows yayıncının bilinmediğini söyleyebilir. Sürümleri buradaki koddan [GitHub Actions](.github/workflows/release.yml) derler.
 2. Touchdown gizli simgelerde (sistem tepsisinde) görünür ve yeni sürümleri otomatik algılayarak tek tıkla güncellenir.
 3. Menüden (…) Ayarlar → Model bölümünü aç, anahtarını yapıştır, dili seç ve bir iş ver.
 
@@ -80,4 +80,4 @@ Yalnız ana ekran. Sesli cevap vermez. Yönetici olarak açılmış pencereler k
 
 ## Lisans
 
-[GPL-3.0](LICENSE). [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) (Apache-2.0), [NAudio](https://github.com/naudio/NAudio) (MIT) ve [Velopack](https://github.com/velopack/velopack) (MIT) kullanır.
+[GPL-3.0](LICENSE). [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) (Apache-2.0) ve [NAudio](https://github.com/naudio/NAudio) (MIT) kullanır.

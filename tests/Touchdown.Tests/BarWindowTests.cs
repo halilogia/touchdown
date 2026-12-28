@@ -231,7 +231,7 @@ public class BarWindowTests
     {
         var panel = Part<DockPanel>("UpdatePanel");
         Assert.That(panel.Visibility, Is.EqualTo(Visibility.Collapsed));
-        _bar.ShowUpdateAvailable(new AppUpdater.UpdateAvailable("0.99.0", true));
+        _bar.ShowUpdateAvailable(new AppUpdater.UpdateAvailable("0.99.0", "https://example.com/Touchdown-Setup.exe"));
         Assert.That(panel.Visibility, Is.EqualTo(Visibility.Visible));
         Assert.That(Part<TextBlock>("UpdateText").Text, Does.Contain("v0.99.0"));
         SetLanguage(Texts.English);
