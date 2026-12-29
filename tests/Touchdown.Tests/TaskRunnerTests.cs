@@ -717,6 +717,27 @@ public class TaskRunnerTests
     }
 
     [Test]
+    public async Task QuickReplyOrReplyWithActions_ContinuesWithThinking_AndWaitForChangeTriggersThought()
+    {
+        var model = new FakeModel([
+            Turn("continue", Click) with { WaitForChange = true },
+            Turn("continue", Click),
+            Turn("reply") with { Message = "istersen devam edeyim" },
+            Turn("reply", Click) with { Message = "tıkladım" },
+            Turn("finished") with { Message = "oyun bitti" }
+        ], true);
+
+        var result = await new TaskRunner(model, new FakeDesktop(), new NoLog(), new Limits(), _ => { }) { QuickSteps = true }.RunAsync("oyunu oyna", default);
+
+        Assert.That(result.Ending, Is.EqualTo(Ending.Finished));
+        Assert.That(result.Message, Is.EqualTo("oyun bitti"));
+        Assert.That(model.Efforts, Is.EqualTo(new[] { "low", "low", "quick", "low", "low" }));
+        Assert.That(model.Histories[3], Does.Contain("Do not use status `reply`"));
+        Assert.That(model.Histories[4], Does.Contain("Do not use status `reply`"));
+        Assert.That(result.Cost, Is.EqualTo(0.06).Within(1e-9), "VerifyAsync must run only once for the real finished claim");
+    }
+
+    [Test]
     public async Task ScreenWatch_ReturnsOnlyAfterAChangeComesToRest()
     {
         var size = ScreenWatch.GridWidth * ScreenWatch.GridHeight;

@@ -14,13 +14,22 @@ namespace Touchdown.UI;
 /// <summary>The bar at the top of the screen: takes the task, shows what is happening, asks for approval and shows the result.</summary>
 public partial class BarWindow : Window, IUserSurface
 {
-    internal const double FullWidth = 400, MiniWidth = 228;
+    internal const double FullWidth = 400, MiniWidth = 138;
     private static readonly HttpClient Http = new() { Timeout = Timeout.InfiniteTimeSpan };
     private static readonly Dictionary<string, Brush> DotBrushes = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly Brush MiniPanelBrush = FrozenBrush(0xD8, 0x15, 0x17, 0x1B);
+    private static readonly Brush MiniLineBrush = FrozenBrush(0x22, 0xFF, 0xFF, 0xFF);
+
+    private static Brush FrozenBrush(byte a, byte r, byte g, byte b)
+    {
+        var brush = new SolidColorBrush(Color.FromArgb(a, r, g, b));
+        brush.Freeze();
+        return brush;
+    }
 
     private readonly DispatcherTimer _tick = new() { Interval = TimeSpan.FromMilliseconds(300) };
     private readonly DispatcherTimer _updateTimer = new() { Interval = TimeSpan.FromHours(6) };
-    private readonly DispatcherTimer _collapseTimer = new() { Interval = TimeSpan.FromMilliseconds(450) };
+    private readonly DispatcherTimer _collapseTimer = new() { Interval = TimeSpan.FromMilliseconds(180) };
     private readonly PointerRing _ring = new();
     private readonly DrawingLayer _drawings = new();
     private readonly SpeechCaption _caption = new();
@@ -691,8 +700,10 @@ public partial class BarWindow : Window, IUserSurface
             _miniMode = mini;
             MiniRow.Visibility = mini ? Visibility.Visible : Visibility.Collapsed;
             FullContent.Visibility = mini ? Visibility.Collapsed : Visibility.Visible;
-            RootBorder.Padding = mini ? new Thickness(8, 5, 8, 5) : new Thickness(12, 6, 8, 6);
-            RootBorder.CornerRadius = mini ? new CornerRadius(19) : new CornerRadius(18);
+            RootBorder.Padding = mini ? new Thickness(5, 3, 4, 3) : new Thickness(12, 6, 8, 6);
+            RootBorder.CornerRadius = mini ? new CornerRadius(13) : new CornerRadius(18);
+            RootBorder.Background = mini ? MiniPanelBrush : (Brush)FindResource("Panel");
+            RootBorder.BorderBrush = mini ? MiniLineBrush : (Brush)FindResource("Line");
 
             double oldWidth = double.IsNaN(Width) ? FullWidth : Width;
             double targetWidth = mini ? MiniWidth : FullWidth;
@@ -734,7 +745,7 @@ public partial class BarWindow : Window, IUserSurface
         MiniOrbCore.Fill = paused ? (Brush)FindResource("Quiet") : (Brush)FindResource("Amber");
         bool pulse = _miniMode && _working && !paused && SystemParameters.ClientAreaAnimation;
         MiniOrbHalo.BeginAnimation(OpacityProperty, pulse
-            ? new DoubleAnimation(1.0, 0.25, TimeSpan.FromMilliseconds(800)) { AutoReverse = true, RepeatBehavior = RepeatBehavior.Forever }
+            ? new DoubleAnimation(0.95, 0.25, TimeSpan.FromMilliseconds(750)) { AutoReverse = true, RepeatBehavior = RepeatBehavior.Forever }
             : null);
         if (!pulse) MiniOrbHalo.Opacity = paused ? 0.25 : 0.8;
     }

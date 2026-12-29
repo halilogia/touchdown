@@ -243,7 +243,7 @@ public sealed class TaskRunner(IModel model, IDesktop desktop, IRunLog log, Limi
                 log.Write("results", new { turn, results });
                 history.Add(plan, results);
                 bool sketched = plan.Actions.Any(a => a.Op == "sketch");
-                effort.Record(used, (acted && !failed && !noEffect) || changed, plan.NextIsHard || sketched, plan.WaitForReply || sketched || plan.Actions.Any(a => a.Op is "scroll" or "monitor"));
+                effort.Record(used, (acted && !failed && !noEffect) || changed, plan.NextIsHard || sketched, plan.WaitForChange || plan.WaitForReply || sketched || plan.Actions.Any(a => a.Op is "scroll" or "monitor"));
                 idle = acted || changed ? 0 : idle + 1;
                 watching = acted ? 0 : watching + 1;
 
@@ -252,6 +252,12 @@ public sealed class TaskRunner(IModel model, IDesktop desktop, IRunLog log, Limi
                     continue;
                 if (plan.Status == "reply" && !anyActed && plan.Actions.All(a => !UsesInput(a)))
                     return End(Ending.Replied, plan.Message);
+                if (plan.Status == "reply" && (plan.Actions.Any(UsesInput) || (anyActed && used == EffortPolicy.Quick)))
+                {
+                    history.Hint("Do not use status `reply` for a progress update, to act and reply in the same turn, or to ask whether to continue. Keep working with status `continue` (describe each step in `observation` or a brief `bubble`), and use `finished` only when the entire task is truly complete.");
+                    effort.ThinkNext();
+                    continue;
+                }
                 if (plan.Status is "finished" or "reply")
                 {
                     report(new Progress(Phase.Checking, turn, cost));

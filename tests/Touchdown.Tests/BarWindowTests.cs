@@ -331,6 +331,8 @@ public class BarWindowTests
         Pump(60);
         Assert.That(_bar.IsMiniMode, Is.True);
         Assert.That(_bar.Width, Is.EqualTo(BarWindow.MiniWidth));
+        Assert.That(BarWindow.MiniWidth, Is.LessThanOrEqualTo(150));
+        Assert.That(_bar.ActualHeight, Is.LessThanOrEqualTo(32));
         Assert.That(Part<DockPanel>("MiniRow").Visibility, Is.EqualTo(Visibility.Visible));
         Assert.That(Part<StackPanel>("FullContent").Visibility, Is.EqualTo(Visibility.Collapsed));
         Assert.That(Part<TextBlock>("MiniText").Text, Is.EqualTo("2048 oyna"));

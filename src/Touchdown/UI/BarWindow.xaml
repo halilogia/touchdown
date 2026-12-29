@@ -14,9 +14,9 @@
     <Border x:Name="RootBorder" Background="{StaticResource Panel}" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="18" Padding="12,6,8,6"
             MouseLeftButtonDown="OnDrag">
         <Grid>
-            <DockPanel x:Name="MiniRow" MinHeight="26" Visibility="Collapsed">
-                <Grid x:Name="MiniOrb" Width="24" Height="24" Margin="0,0,8,0" VerticalAlignment="Center">
-                    <Ellipse x:Name="MiniOrbHalo" Width="24" Height="24">
+            <DockPanel x:Name="MiniRow" MinHeight="18" Visibility="Collapsed">
+                <Grid x:Name="MiniOrb" Width="18" Height="18" Margin="0,0,6,0" VerticalAlignment="Center">
+                    <Ellipse x:Name="MiniOrbHalo" Width="18" Height="18">
                         <Ellipse.Fill>
                             <RadialGradientBrush>
                                 <GradientStop Color="#88F2B84B" Offset="0"/>
@@ -24,14 +24,14 @@
                             </RadialGradientBrush>
                         </Ellipse.Fill>
                     </Ellipse>
-                    <Ellipse x:Name="MiniMicRing" Width="20" Height="20" Stroke="#AAF2B84B" StrokeThickness="1.2" Visibility="Collapsed"/>
-                    <Ellipse x:Name="MiniOrbCore" Width="13" Height="13" Fill="{StaticResource Amber}"/>
+                    <Ellipse x:Name="MiniMicRing" Width="15" Height="15" Stroke="#AAF2B84B" StrokeThickness="1.1" Visibility="Collapsed"/>
+                    <Ellipse x:Name="MiniOrbCore" Width="10" Height="10" Fill="{StaticResource Amber}"/>
                 </Grid>
-                <Button x:Name="MiniStopButton" DockPanel.Dock="Right" Width="22" Height="22" Margin="8,0,0,0" Padding="0" Click="OnStop" Cursor="Hand" FocusVisualStyle="{x:Null}">
+                <Button x:Name="MiniStopButton" DockPanel.Dock="Right" Width="18" Height="18" Margin="5,0,0,0" Padding="0" Click="OnStop" Cursor="Hand" FocusVisualStyle="{x:Null}">
                     <Button.Template>
                         <ControlTemplate TargetType="Button">
-                            <Border x:Name="StopCircle" Background="#C74330" CornerRadius="11">
-                                <Rectangle Width="7" Height="7" RadiusX="1.5" RadiusY="1.5" Fill="#F3F1EC" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            <Border x:Name="StopCircle" Background="#C74330" CornerRadius="9">
+                                <Rectangle Width="5.5" Height="5.5" RadiusX="1.2" RadiusY="1.2" Fill="#F3F1EC" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                             </Border>
                             <ControlTemplate.Triggers>
                                 <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="StopCircle" Property="Background" Value="#DE523D"/></Trigger>
@@ -40,7 +40,7 @@
                         </ControlTemplate>
                     </Button.Template>
                 </Button>
-                <TextBlock x:Name="MiniText" FontSize="12.5" FontWeight="SemiBold" Foreground="{StaticResource Ink}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                <TextBlock x:Name="MiniText" FontSize="11.5" FontWeight="Medium" Foreground="{StaticResource Ink}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
             </DockPanel>
 
             <StackPanel x:Name="FullContent">
