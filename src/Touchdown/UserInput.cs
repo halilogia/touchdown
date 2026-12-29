@@ -6,16 +6,19 @@ namespace Touchdown;
 /// Notices what the user does with the mouse and keyboard: Esc, Esc twice, Tab as an answer, and any other use. Input sent by the agent
 /// itself does not count.
 /// </summary>
-internal sealed class UserInput
+internal sealed class UserInput : IDisposable
 {
     private const uint InjectedKey = 0x10, InjectedMouse = 0x1;
-    private const uint Tab = 0x09;
+    private const uint Tab = 0x09, WmQuit = 0x0012;
     private static readonly int[] Modifiers = [0x10, 0x11, 0x12, 0x5B, 0x5C]; // Shift, Ctrl, Alt, both Windows keys
     private const int DoublePress = 1000; // milliseconds between the two Esc presses that stop a task
     private const int Nudge = 30; // a bumped desk moves the mouse a few pixels
     private readonly Native.HookProc _keyProc, _mouseProc;
     private readonly Action _escape, _stop, _touched;
     private readonly Func<bool> _approve;
+    private IntPtr _keyHook, _mouseHook;
+    private uint _threadId;
+    private int _disposed;
     private bool _escapeDown, _tabDown, _tabTaken;
     private long _lastEscape, _lastMove, _lastTouch;
     private Native.Point _from;
@@ -29,14 +32,42 @@ internal sealed class UserInput
         bool hooked = false;
         new Thread(() =>
         {
+            _threadId = Native.GetCurrentThreadId();
             var module = Native.GetModuleHandle(null);
-            hooked = Native.SetWindowsHookEx(13, _keyProc, module, 0) != IntPtr.Zero;
-            hooked &= Native.SetWindowsHookEx(14, _mouseProc, module, 0) != IntPtr.Zero;
+            _keyHook = Native.SetWindowsHookEx(13, _keyProc, module, 0);
+            _mouseHook = Native.SetWindowsHookEx(14, _mouseProc, module, 0);
+            hooked = _keyHook != IntPtr.Zero && _mouseHook != IntPtr.Zero;
+            if (!hooked)
+            {
+                UnhookAll();
+                ready.Set();
+                return;
+            }
             ready.Set();
-            while (hooked && Native.GetMessage(out _, IntPtr.Zero, 0, 0) > 0) { }
+            try
+            {
+                while (Native.GetMessage(out _, IntPtr.Zero, 0, 0) > 0) { }
+            }
+            finally
+            {
+                UnhookAll();
+            }
         }) { IsBackground = true, Name = "User input" }.Start();
         ready.Wait();
         if (!hooked) throw new InvalidOperationException(T("Acil durdurma tuşu kurulamadı.", "The emergency stop key could not be set up."));
+    }
+
+    private void UnhookAll()
+    {
+        if (_keyHook != IntPtr.Zero) { Native.UnhookWindowsHookEx(_keyHook); _keyHook = IntPtr.Zero; }
+        if (_mouseHook != IntPtr.Zero) { Native.UnhookWindowsHookEx(_mouseHook); _mouseHook = IntPtr.Zero; }
+    }
+
+    public void Dispose()
+    {
+        if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
+        uint tid = _threadId;
+        if (tid != 0) Native.PostThreadMessage(tid, WmQuit, IntPtr.Zero, IntPtr.Zero);
     }
 
     private IntPtr OnKey(int code, IntPtr wParam, IntPtr lParam)

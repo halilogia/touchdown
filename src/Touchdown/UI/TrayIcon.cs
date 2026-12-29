@@ -47,9 +47,11 @@ internal sealed class TrayIcon : IDisposable
     }
 
     private void UpdateTooltip() =>
-        _notify.Text = _working
+        _notify.Text = FitTooltip(_working
             ? T($"Touchdown v{AppUpdater.CurrentVersion} — Çalışıyor", $"Touchdown v{AppUpdater.CurrentVersion} — Working")
-            : $"Touchdown v{AppUpdater.CurrentVersion}";
+            : $"Touchdown v{AppUpdater.CurrentVersion}");
+
+    internal static string FitTooltip(string text) => text.Length <= 63 ? text : text[..62] + "…";
 
     private static Icon LoadIcon()
     {

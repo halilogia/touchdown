@@ -7,8 +7,15 @@ namespace Touchdown.UI;
 internal sealed class SoundWave : FrameworkElement
 {
     private const double Bar = 3, Step = 6;
-    private static readonly Brush Amber = new SolidColorBrush(Color.FromRgb(0xF2, 0xB8, 0x4B));
+    private static readonly Brush Amber = FrozenAmber();
     private readonly Queue<double> _levels = new();
+
+    private static Brush FrozenAmber()
+    {
+        var brush = new SolidColorBrush(Color.FromRgb(0xF2, 0xB8, 0x4B));
+        brush.Freeze();
+        return brush;
+    }
 
     public void Add(double level)
     {

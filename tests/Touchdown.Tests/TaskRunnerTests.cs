@@ -501,19 +501,164 @@ public class TaskRunnerTests
         Assert.That(InputSender.ShouldRestoreCursor(500), Is.False);
     }
 
+    private sealed class FakeClipboardBackend : ClipboardPaste.IClipboardBackend
+    {
+        public Dictionary<uint, byte[]> Formats { get; } = new();
+        public uint Sequence { get; private set; } = 1;
+        public int OpenCount { get; private set; }
+        public int EmptyCount { get; private set; }
+        public uint? UnreadableFormat { get; set; }
+        public Action<int>? OnBeforeOpen { get; set; }
+
+        public void SetUnicodeText(string text)
+        {
+            Formats[ClipboardPaste.CfUnicodeText] = System.Text.Encoding.Unicode.GetBytes(text + "\0");
+            Sequence++;
+        }
+
+        public void SimulateExternalCopy(uint format, byte[] data)
+        {
+            Formats.Clear();
+            Formats[format] = data;
+            Sequence++;
+        }
+
+        public bool TryOpen()
+        {
+            OpenCount++;
+            OnBeforeOpen?.Invoke(OpenCount);
+            return true;
+        }
+
+        public void Close() { }
+
+        public bool Empty()
+        {
+            EmptyCount++;
+            Formats.Clear();
+            Sequence++;
+            return true;
+        }
+
+        public uint GetSequenceNumber() => Sequence;
+
+        public bool TryEnumFormats(out IReadOnlyList<uint> formats)
+        {
+            formats = Formats.Keys.ToArray();
+            return true;
+        }
+
+        public bool TryReadBytes(uint format, long maxBytes, out byte[] data)
+        {
+            if (UnreadableFormat == format || !Formats.TryGetValue(format, out var raw) || raw.Length == 0 || raw.Length > maxBytes)
+            {
+                data = [];
+                return false;
+            }
+            data = [.. raw];
+            return true;
+        }
+
+        public bool TryWriteBytes(uint format, byte[] data)
+        {
+            Formats[format] = [.. data];
+            Sequence++;
+            return true;
+        }
+    }
+
     [Test]
     public async Task ClipboardPaste_SetsNormalizedTextDuringPaste_AndRestoresPrevious()
     {
-        var before = ClipboardPaste.ReadUnicodeText();
+        var backend = new FakeClipboardBackend();
+        backend.SetUnicodeText("önceki pano metni");
         string? seenDuringPaste = null;
+
         bool pasted = await ClipboardPaste.TryPasteAsync("YENİ ARAŞTIRMA — İki\nsatır", () =>
         {
-            seenDuringPaste = ClipboardPaste.ReadUnicodeText();
+            seenDuringPaste = ClipboardPaste.ReadUnicodeText(backend);
             return Task.CompletedTask;
-        }, Pace.Of(ActionSpeed.Fast), default);
+        }, Pace.Of(ActionSpeed.Fast), default, backend);
+
         Assert.That(pasted, Is.True);
         Assert.That(seenDuringPaste, Is.EqualTo("YENİ ARAŞTIRMA — İki\r\nsatır"));
-        Assert.That(ClipboardPaste.ReadUnicodeText(), Is.EqualTo(before));
+        Assert.That(ClipboardPaste.ReadUnicodeText(backend), Is.EqualTo("önceki pano metni"));
+    }
+
+    [Test]
+    public async Task ClipboardPaste_RefusesAndPreservesClipboard_WhenUnsupportedFormatIsPresent()
+    {
+        const uint customFormat = 0xC123;
+        var backend = new FakeClipboardBackend();
+        backend.SetUnicodeText("metin");
+        byte[] customPayload = [1, 2, 3, 4, 5];
+        backend.Formats[customFormat] = customPayload;
+        uint seqBefore = backend.Sequence;
+        bool pasteCalled = false;
+
+        bool pasted = await ClipboardPaste.TryPasteAsync("yeni\nsatır", () =>
+        {
+            pasteCalled = true;
+            return Task.CompletedTask;
+        }, Pace.Of(ActionSpeed.Fast), default, backend);
+
+        Assert.That(pasted, Is.False);
+        Assert.That(pasteCalled, Is.False);
+        Assert.That(backend.EmptyCount, Is.Zero);
+        Assert.That(backend.Sequence, Is.EqualTo(seqBefore));
+        Assert.That(backend.Formats[customFormat], Is.EqualTo(customPayload));
+        Assert.That(ClipboardPaste.ReadUnicodeText(backend), Is.EqualTo("metin"));
+    }
+
+    [Test]
+    public async Task ClipboardPaste_RefusesAndPreservesClipboard_WhenEntryExceedsLimitOrIsUnreadable()
+    {
+        var oversized = new FakeClipboardBackend();
+        var bigImage = new byte[ClipboardPaste.MaxBackupBytes + 1];
+        bigImage[0] = 0x42;
+        oversized.Formats[ClipboardPaste.CfDib] = bigImage;
+        bool pasteCalled = false;
+
+        bool pastedBig = await ClipboardPaste.TryPasteAsync("a\nb", () => { pasteCalled = true; return Task.CompletedTask; }, Pace.Of(ActionSpeed.Fast), default, oversized);
+        Assert.That(pastedBig, Is.False);
+        Assert.That(pasteCalled, Is.False);
+        Assert.That(oversized.EmptyCount, Is.Zero);
+        Assert.That(oversized.Formats[ClipboardPaste.CfDib].Length, Is.EqualTo(ClipboardPaste.MaxBackupBytes + 1));
+
+        var unreadable = new FakeClipboardBackend { UnreadableFormat = ClipboardPaste.CfDib };
+        unreadable.Formats[ClipboardPaste.CfDib] = [9, 8, 7];
+        bool pastedUnreadable = await ClipboardPaste.TryPasteAsync("a\nb", () => { pasteCalled = true; return Task.CompletedTask; }, Pace.Of(ActionSpeed.Fast), default, unreadable);
+        Assert.That(pastedUnreadable, Is.False);
+        Assert.That(pasteCalled, Is.False);
+        Assert.That(unreadable.EmptyCount, Is.Zero);
+        Assert.That(unreadable.Formats[ClipboardPaste.CfDib], Is.EqualTo(new byte[] { 9, 8, 7 }));
+    }
+
+    [Test]
+    public async Task ClipboardPaste_DoesNotOverwriteConcurrentCopy_BeforeOrDuringRestoreLock()
+    {
+        // Case 1: User copies new text while sendPaste is running.
+        var duringPaste = new FakeClipboardBackend();
+        duringPaste.SetUnicodeText("eski");
+        bool pasted1 = await ClipboardPaste.TryPasteAsync("geçici\nyapıştır", () =>
+        {
+            duringPaste.SimulateExternalCopy(ClipboardPaste.CfUnicodeText, System.Text.Encoding.Unicode.GetBytes("kullanıcının yeni kopyası\0"));
+            return Task.CompletedTask;
+        }, Pace.Of(ActionSpeed.Fast), default, duringPaste);
+        Assert.That(pasted1, Is.True);
+        Assert.That(ClipboardPaste.ReadUnicodeText(duringPaste), Is.EqualTo("kullanıcının yeni kopyası"));
+
+        // Case 2: User copies new text AFTER pre-check passes and JUST BEFORE TryOpen acquires the restore lock.
+        var raceOnLock = new FakeClipboardBackend();
+        raceOnLock.SetUnicodeText("eski");
+        raceOnLock.OnBeforeOpen = openCount =>
+        {
+            if (openCount == 2) // restore open
+                raceOnLock.SimulateExternalCopy(ClipboardPaste.CfUnicodeText, System.Text.Encoding.Unicode.GetBytes("kilit anında yeni kopya\0"));
+        };
+        bool pasted2 = await ClipboardPaste.TryPasteAsync("geçici\nyapıştır", () => Task.CompletedTask, Pace.Of(ActionSpeed.Fast), default, raceOnLock);
+        Assert.That(pasted2, Is.True);
+        Assert.That(ClipboardPaste.ReadUnicodeText(raceOnLock), Is.EqualTo("kilit anında yeni kopya"));
     }
 
     [Test]
@@ -810,6 +955,122 @@ public class TaskRunnerTests
         Assert.That(fastWatch.PageRest, Is.LessThan(normalWatch.PageRest));
         Assert.That(fastWatch.ReplyRest, Is.LessThan(normalWatch.ReplyRest));
         Assert.That(fastWatch.PageIntervalMs, Is.LessThan(normalWatch.PageIntervalMs));
+    }
+
+    [Test]
+    public void AppUpdater_RejectsUntrustedReleaseAndSetupUrls()
+    {
+        Assert.That(AppUpdater.IsTrustedReleaseUrl("https://github.com/halilogia/touchdown/releases/tag/v0.12.0"), Is.True);
+        Assert.That(AppUpdater.IsTrustedReleaseUrl("https://objects.githubusercontent.com/github-production-release-asset/Touchdown-Setup.exe"), Is.True);
+        Assert.That(AppUpdater.IsTrustedReleaseUrl("http://github.com/halilogia/touchdown"), Is.False);
+        Assert.That(AppUpdater.IsTrustedReleaseUrl("https://evil.example/Touchdown-Setup.exe"), Is.False);
+        Assert.That(AppUpdater.IsTrustedReleaseUrl("file:///C:/Windows/System32/cmd.exe"), Is.False);
+
+        const string maliciousJson = """
+            {
+              "tag_name": "v9.9.9",
+              "html_url": "https://evil.example/phish",
+              "assets": [
+                { "name": "Touchdown-Setup.exe", "browser_download_url": "https://evil.example/Touchdown-Setup.exe" }
+              ]
+            }
+            """;
+        var parsed = AppUpdater.ParseRelease(maliciousJson, new Version(0, 11, 35));
+        Assert.That(parsed, Is.Not.Null);
+        Assert.That(parsed!.SetupUrl, Is.Null);
+        Assert.That(parsed.ReleaseUrl, Is.EqualTo(AppUpdater.ReleasesUrl));
+    }
+
+    [Test]
+    public async Task FileRunLog_SupportsConcurrentWrites_AndPrunesOldLogs()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "touchdown-log-test-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            var log = new FileRunLog(false, root, maxKeep: 50);
+            var writers = Enumerable.Range(0, 8)
+                .Select(w => Task.Run(() => { for (int i = 0; i < 20; i++) log.Write("ev", new { w, i }); }))
+                .ToArray();
+            await Task.WhenAll(writers);
+
+            var lines = File.ReadAllLines(Path.Combine(log.Folder, "run.jsonl"));
+            Assert.That(lines, Has.Length.EqualTo(160));
+            foreach (var line in lines) Assert.DoesNotThrow(() => JsonDocument.Parse(line).Dispose());
+
+            for (int i = 0; i < 5; i++)
+            {
+                var d = Path.Combine(root, $"2026-01-01_00-00-0{i}_000");
+                Directory.CreateDirectory(d);
+                Directory.SetCreationTimeUtc(d, new DateTime(2026, 1, 1, 0, 0, i, DateTimeKind.Utc));
+            }
+            FileRunLog.PruneOldLogs(root, maxKeep: 3);
+            Assert.That(Directory.GetDirectories(root), Has.Length.EqualTo(3));
+        }
+        finally { Directory.Delete(root, true); }
+    }
+
+    [Test]
+    public void PlanReader_AcceptsWholeNumberFloatElementId()
+    {
+        using var json = JsonDocument.Parse("""{"observation":"o","actions":[{"op":"click","id":3.0}],"status":"continue"}""");
+        var plan = PlanReader.ReadPlan(json.RootElement);
+        Assert.That(plan.Actions[0].Id, Is.EqualTo(3));
+    }
+
+    [Test]
+    public void OpenRouterModel_LimitPause_RespectsRetryAfterDate()
+    {
+        using var resp = new System.Net.Http.HttpResponseMessage(System.Net.HttpStatusCode.TooManyRequests);
+        resp.Headers.RetryAfter = new System.Net.Http.Headers.RetryConditionHeaderValue(DateTimeOffset.UtcNow.AddSeconds(12));
+        var pause = OpenRouterModel.LimitPause(resp, 1);
+        Assert.That(pause.TotalSeconds, Is.InRange(8, 13));
+
+        resp.Headers.RetryAfter = new System.Net.Http.Headers.RetryConditionHeaderValue(DateTimeOffset.UtcNow.AddMinutes(5));
+        Assert.That(OpenRouterModel.LimitPause(resp, 1), Is.EqualTo(TimeSpan.FromSeconds(60)));
+    }
+
+    [Test]
+    public void TaskMemory_BlocksExtendedSecretPatterns()
+    {
+        var file = Path.Combine(Path.GetTempPath(), "touchdown-mem-sec-" + Guid.NewGuid().ToString("N") + ".json");
+        try
+        {
+            var mem = new TaskMemory(file);
+            mem.Remember([
+                new MemoryFact("cvv", "123"),
+                new MemoryFact("note1", "sk-ant-api03-secret"),
+                new MemoryFact("note2", "Bearer eyJhbGciOi"),
+                new MemoryFact("preferred_editor", "VS Code")
+            ]);
+            var saved = mem.SavedFacts();
+            Assert.That(saved, Does.Contain("preferred_editor: VS Code"));
+            Assert.That(saved, Does.Not.Contain("123"));
+            Assert.That(saved, Does.Not.Contain("sk-ant-"));
+            Assert.That(saved, Does.Not.Contain("Bearer "));
+        }
+        finally { if (File.Exists(file)) File.Delete(file); }
+    }
+
+    [Test]
+    public void InputSender_TabCharacter_UsesRealVkTab()
+    {
+        int i = 0;
+        var tab = InputSender.BuildUnicodeInputs("\t", ref i);
+        Assert.That(tab, Has.Length.EqualTo(2));
+        Assert.That(tab[0].u.key.wVk, Is.EqualTo((ushort)0x09));
+        Assert.That(tab[1].u.key.wVk, Is.EqualTo((ushort)0x09));
+        Assert.That(tab[1].u.key.dwFlags & 2u, Is.EqualTo(2u));
+    }
+
+    [Test]
+    public void TrayIcon_FitTooltip_CapsAt63Characters()
+    {
+        var longText = new string('A', 90);
+        var fitted = Touchdown.UI.TrayIcon.FitTooltip(longText);
+        Assert.That(fitted.Length, Is.EqualTo(63));
+        Assert.That(fitted, Does.EndWith("…"));
+        Assert.That(Touchdown.UI.TrayIcon.FitTooltip("Touchdown v0.11.35"), Is.EqualTo("Touchdown v0.11.35"));
     }
 
     /// <summary>Moves the real mouse a little and back, so it runs only when asked for by name.</summary>

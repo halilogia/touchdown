@@ -106,8 +106,16 @@ internal sealed class VoiceInput : IDisposable
         return microphone;
     }
 
-    /// <summary>Loads the model in the background, because that takes some seconds. Downloads nothing.</summary>
-    public void Prepare(SpeechModel model) { if (model.IsInstalled) _ = LoadAsync(model); }
+    /// <summary>Verifies and loads the model in the background, because that takes some seconds. Downloads nothing.</summary>
+    public void Prepare(SpeechModel model)
+    {
+        if (!model.IsInstalled) return;
+        _ = Task.Run(async () =>
+        {
+            if (await model.IsHealthyAsync(CancellationToken.None))
+                await LoadAsync(model);
+        });
+    }
 
     private Task<SpeechRecognizer> LoadAsync(SpeechModel model)
     {
@@ -117,7 +125,11 @@ internal sealed class VoiceInput : IDisposable
             // Only one language stays in memory. The bar never listens twice at once, so the old one is not in use.
             _recognizer?.ContinueWith(old => old.Result.Dispose(), TaskContinuationOptions.OnlyOnRanToCompletion);
             _loaded = model;
-            return _recognizer = Task.Run(() => new SpeechRecognizer(model));
+            return _recognizer = Task.Run(() =>
+            {
+                try { return new SpeechRecognizer(model); }
+                catch { model.InvalidateVerification(); throw; }
+            });
         }
     }
 
@@ -130,6 +142,15 @@ internal sealed class VoiceInput : IDisposable
 
     public void Dispose()
     {
-        if (_recognizer is { IsCompletedSuccessfully: true }) _recognizer.Result.Dispose();
+        Task<SpeechRecognizer>? task;
+        lock (_lock)
+        {
+            task = _recognizer;
+            _recognizer = null;
+            _loaded = null;
+        }
+        if (task is null) return;
+        if (task.IsCompletedSuccessfully) task.Result.Dispose();
+        else task.ContinueWith(t => t.Result.Dispose(), TaskContinuationOptions.OnlyOnRanToCompletion);
     }
 }

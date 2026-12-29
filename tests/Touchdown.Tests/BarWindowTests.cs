@@ -400,4 +400,161 @@ public class BarWindowTests
         }
         finally { window.Close(); }
     }
+
+    private static Touchdown.Speech.SpeechModel MissingVoiceFor(string lang) =>
+        new(lang, "test", "nonexistent-test-" + Guid.NewGuid().ToString("N"), "https://example.test/", ".onnx", [("model.onnx", "00")]);
+
+    [TestCase(Texts.Turkish, Texts.English)]
+    [TestCase(Texts.English, Texts.Turkish)]
+    public void SetupWindow_ChangingLanguageAndClosing_PreservesOriginalLanguageAndSavesNothing(string initial, string other)
+    {
+        using var http = new System.Net.Http.HttpClient();
+        var originalGlobal = Texts.Language;
+        try
+        {
+            Texts.Language = initial;
+            int saveCalls = 0, keySaveCalls = 0;
+            var wizard = new SetupWindow(new AppSettings(Language: initial, SetupDone: false), http,
+                saveSettings: _ => saveCalls++,
+                saveKey: _ => keySaveCalls++,
+                hasSavedKey: () => false,
+                voiceFor: MissingVoiceFor) { ShowActivated = false };
+            wizard.Show();
+            Pump(60);
+
+            var otherChoice = (RadioButton)wizard.FindName(other == Texts.Turkish ? "TurkishChoice" : "EnglishChoice");
+            otherChoice.IsChecked = true;
+            Pump(60);
+
+            // Wizard previews the newly chosen language locally without mutating global Texts.Language.
+            var expectedTitle = other == Texts.Turkish ? "Touchdown'a hoş geldin" : "Welcome to Touchdown";
+            Assert.That(((TextBlock)wizard.FindName("WelcomeTitle")).Text, Is.EqualTo(expectedTitle));
+            Assert.That(Texts.Language, Is.EqualTo(initial));
+
+            ((Button)wizard.FindName("CloseButton")).RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+            Pump(60);
+
+            Assert.That(Texts.Language, Is.EqualTo(initial));
+            Assert.That(wizard.Outcome, Is.EqualTo(SetupOutcome.Cancelled));
+            Assert.That(saveCalls, Is.Zero);
+            Assert.That(keySaveCalls, Is.Zero);
+            Assert.That(wizard.Result.SetupDone, Is.False);
+        }
+        finally { Texts.Language = originalGlobal; }
+    }
+
+    [TestCase(Texts.Turkish, "Ayarlar kaydedilemedi:")]
+    [TestCase(Texts.English, "Could not save settings:")]
+    public void SetupWindow_WhenSaveFails_ShowsLocalizedError_AndDoesNotShowReadyStep(string language, string expectedErrorPrefix)
+    {
+        using var http = new System.Net.Http.HttpClient();
+        var originalGlobal = Texts.Language;
+        try
+        {
+            Texts.Language = language;
+            var wizard = new SetupWindow(new AppSettings(Language: language, SetupDone: false), http,
+                saveSettings: _ => throw new IOException("disk full"),
+                saveKey: _ => { },
+                hasSavedKey: () => false,
+                voiceFor: MissingVoiceFor) { ShowActivated = false };
+            wizard.Show();
+            Pump(60);
+
+            // Step 0 deliberate skip fails to save -> error shown, window stays open and Cancelled.
+            ((Button)wizard.FindName("SkipButton")).RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+            Pump(60);
+            Assert.That(wizard.IsVisible, Is.True);
+            Assert.That(wizard.Outcome, Is.EqualTo(SetupOutcome.Cancelled));
+            Assert.That(((TextBlock)wizard.FindName("SaveError")).Visibility, Is.EqualTo(Visibility.Visible));
+            Assert.That(((TextBlock)wizard.FindName("SaveError")).Text, Does.Contain(expectedErrorPrefix).And.Contain("disk full"));
+
+            // Step 0 -> Step 1 -> Skip voice (attempt complete) fails to save -> Ready step must NOT be shown.
+            ((Button)wizard.FindName("PrimaryButton")).RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+            Pump(60);
+            Assert.That(((StackPanel)wizard.FindName("Step2Panel")).Visibility, Is.EqualTo(Visibility.Visible));
+            ((Button)wizard.FindName("SkipButton")).RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+            Pump(60);
+
+            Assert.That(((StackPanel)wizard.FindName("Step3Panel")).Visibility, Is.EqualTo(Visibility.Collapsed));
+            Assert.That(((StackPanel)wizard.FindName("Step2Panel")).Visibility, Is.EqualTo(Visibility.Visible));
+            Assert.That(((TextBlock)wizard.FindName("SaveError")).Visibility, Is.EqualTo(Visibility.Visible));
+            Assert.That(((TextBlock)wizard.FindName("SaveError")).Text, Does.Contain(expectedErrorPrefix).And.Contain("disk full"));
+            Assert.That(wizard.Outcome, Is.EqualTo(SetupOutcome.Cancelled));
+            wizard.Close();
+        }
+        finally { Texts.Language = originalGlobal; }
+    }
+
+    [TestCase(Texts.Turkish, Texts.English)]
+    [TestCase(Texts.English, Texts.Turkish)]
+    public void SetupWindow_DeliberateSkipAndComplete_SaveSeparatelyAndConsistently(string initial, string target)
+    {
+        using var http = new System.Net.Http.HttpClient();
+        var originalGlobal = Texts.Language;
+        try
+        {
+            Texts.Language = initial;
+
+            // Deliberate skip on Step 0 saves SetupDone=true without changing language and without showing Step 3.
+            AppSettings? skippedSaved = null;
+            var skipWizard = new SetupWindow(new AppSettings(Language: initial, Speech: initial, SetupDone: false), http,
+                saveSettings: s => skippedSaved = s,
+                saveKey: _ => { },
+                hasSavedKey: () => false,
+                voiceFor: MissingVoiceFor) { ShowActivated = false };
+            skipWizard.Show();
+            Pump(60);
+            ((RadioButton)skipWizard.FindName(target == Texts.Turkish ? "TurkishChoice" : "EnglishChoice")).IsChecked = true;
+            ((Button)skipWizard.FindName("SkipButton")).RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+            Pump(60);
+            Assert.That(skipWizard.Outcome, Is.EqualTo(SetupOutcome.Skipped));
+            Assert.That(skippedSaved?.SetupDone, Is.True);
+            Assert.That(skippedSaved?.Language, Is.EqualTo(initial));
+            Assert.That(Texts.Language, Is.EqualTo(initial));
+
+            // Full completion saves chosen language + SetupDone=true and shows Ready step.
+            AppSettings? completedSaved = null;
+            var completeWizard = new SetupWindow(new AppSettings(Language: initial, Speech: initial, SetupDone: false), http,
+                saveSettings: s => completedSaved = s,
+                saveKey: _ => { },
+                hasSavedKey: () => false,
+                voiceFor: MissingVoiceFor) { ShowActivated = false };
+            completeWizard.Show();
+            Pump(60);
+            ((RadioButton)completeWizard.FindName(target == Texts.Turkish ? "TurkishChoice" : "EnglishChoice")).IsChecked = true;
+            ((Button)completeWizard.FindName("PrimaryButton")).RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+            Pump(60);
+            ((Button)completeWizard.FindName("SkipButton")).RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+            Pump(60);
+            Assert.That(completeWizard.Outcome, Is.EqualTo(SetupOutcome.Completed));
+            Assert.That(((StackPanel)completeWizard.FindName("Step3Panel")).Visibility, Is.EqualTo(Visibility.Visible));
+            Assert.That(completedSaved?.SetupDone, Is.True);
+            Assert.That(completedSaved?.Language, Is.EqualTo(target));
+            Assert.That(completedSaved?.Speech, Is.EqualTo(target));
+            Assert.That(Texts.Language, Is.EqualTo(initial)); // caller (BarWindow) applies global language
+            completeWizard.Close();
+        }
+        finally { Texts.Language = originalGlobal; }
+    }
+
+    [Test]
+    public void UserInput_DisposesHooksCleanly()
+    {
+        using var input = new UserInput(() => { }, () => { }, () => { }, () => false);
+        Assert.DoesNotThrow(input.Dispose);
+        Assert.DoesNotThrow(input.Dispose);
+    }
+
+    [Test]
+    public void BarWindow_Open_BringsOffScreenBarBackOnScreen()
+    {
+        _bar.Left = 99999;
+        _bar.Top = 99999;
+        _bar.EnsureOnScreen();
+        var dpi = System.Windows.Media.VisualTreeHelper.GetDpi(_bar);
+        var centerPx = new System.Drawing.Point(
+            (int)Math.Round((_bar.Left + _bar.Width / 2) * dpi.DpiScaleX),
+            (int)Math.Round((_bar.Top + 20) * dpi.DpiScaleY));
+        Assert.That(System.Windows.Forms.Screen.AllScreens.Any(s => s.WorkingArea.Contains(centerPx)), Is.True);
+    }
 }

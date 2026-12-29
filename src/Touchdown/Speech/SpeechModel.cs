@@ -12,6 +12,7 @@ namespace Touchdown.Speech;
 internal sealed record SpeechModel(string Language, string Credit, string FolderName, string Source, string Ending, (string Name, string Sha256)[] Files)
 {
     private static readonly ConcurrentDictionary<string, SemaphoreSlim> Locks = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly ConcurrentDictionary<string, bool> VerifiedFolders = new(StringComparer.OrdinalIgnoreCase);
 
     public static readonly SpeechModel Turkish = new(Texts.Turkish, "Powered by mihu", "turkish-stt-66m-v2",
         "https://huggingface.co/mihuai/turkish-stt-66m-v2/resolve/e93f4b6269d2b13329e0c031c9fdb6d1f2b29e7a/", ".int8.onnx",
@@ -37,10 +38,42 @@ internal sealed record SpeechModel(string Language, string Credit, string Folder
 
     public string Folder => Path.Combine(KeyStore.Folder, "models", FolderName);
 
-    // A file gets its final name only after its hash was checked, so existing files are complete.
+    // Fast presence check for UI refreshes; actual SHA-256 verification runs asynchronously on load/repair.
     public bool IsInstalled => IsInstalledIn(Folder);
 
     internal bool IsInstalledIn(string folder) => Files.All(f => File.Exists(Path.Combine(folder, f.Name)));
+
+    /// <summary>Verifies every file in <see cref="Folder"/> against its expected SHA-256 asynchronously.</summary>
+    public Task<bool> VerifyAsync(CancellationToken ct) => VerifyInAsync(Folder, ct);
+
+    internal async Task<bool> VerifyInAsync(string folder, CancellationToken ct)
+    {
+        foreach (var (name, sha256) in Files)
+        {
+            var target = Path.Combine(folder, name);
+            if (!File.Exists(target) || !await FileMatchesHashAsync(target, sha256, ct))
+            {
+                VerifiedFolders.TryRemove(folder, out _);
+                return false;
+            }
+        }
+        VerifiedFolders[folder] = true;
+        return true;
+    }
+
+    /// <summary>Fast once-per-process integrity check: hashes in background the first time, then caches until invalidated.</summary>
+    public Task<bool> IsHealthyAsync(CancellationToken ct)
+    {
+        if (!IsInstalled)
+        {
+            VerifiedFolders.TryRemove(Folder, out _);
+            return Task.FromResult(false);
+        }
+        if (VerifiedFolders.ContainsKey(Folder)) return Task.FromResult(true);
+        return VerifyInAsync(Folder, ct);
+    }
+
+    public void InvalidateVerification() => VerifiedFolders.TryRemove(Folder, out _);
 
     public Task InstallAsync(HttpClient http, Action<double> megabytes, CancellationToken ct) =>
         InstallToAsync(Folder, http, megabytes, ct);
@@ -52,26 +85,52 @@ internal sealed record SpeechModel(string Language, string Credit, string Folder
         try
         {
             Directory.CreateDirectory(folder);
+            var valid = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             long doneBytes = 0;
-            foreach (var (name, _) in Files)
+            foreach (var (name, sha256) in Files)
             {
                 var target = Path.Combine(folder, name);
-                if (File.Exists(target)) doneBytes += new FileInfo(target).Length;
+                if (!File.Exists(target)) continue;
+                if (await FileMatchesHashAsync(target, sha256, ct))
+                {
+                    valid.Add(name);
+                    doneBytes += new FileInfo(target).Length;
+                }
+                else
+                {
+                    VerifiedFolders.TryRemove(folder, out _);
+                    try { File.Delete(target); } catch (IOException) { }
+                }
             }
             if (doneBytes > 0) megabytes(doneBytes / 1048576.0);
 
             foreach (var (name, sha256) in Files)
             {
+                if (valid.Contains(name)) continue;
                 var target = Path.Combine(folder, name);
-                if (File.Exists(target)) continue;
                 var partial = target + ".part";
                 long fileBytes = await DownloadFileAsync(http, Source + name, partial, target, name, sha256, doneBytes, megabytes, allowResume: true, ct);
                 doneBytes += fileBytes;
             }
+            VerifiedFolders[folder] = true;
         }
         finally
         {
             gate.Release();
+        }
+    }
+
+    private static async Task<bool> FileMatchesHashAsync(string path, string expectedSha256, CancellationToken ct)
+    {
+        try
+        {
+            await using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 17, useAsync: true);
+            var actual = Convert.ToHexString(await SHA256.HashDataAsync(stream, ct));
+            return actual.Equals(expectedSha256, StringComparison.OrdinalIgnoreCase);
+        }
+        catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException or IOException)
+        {
+            return false;
         }
     }
 

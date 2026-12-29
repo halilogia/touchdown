@@ -35,7 +35,17 @@ internal static class KeyStore
     public static void Save(string key)
     {
         Directory.CreateDirectory(Folder);
-        System.IO.File.WriteAllBytes(File, ProtectedData.Protect(Encoding.UTF8.GetBytes(key), null, DataProtectionScope.CurrentUser));
+        var tmp = File + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
+        {
+            System.IO.File.WriteAllBytes(tmp, ProtectedData.Protect(Encoding.UTF8.GetBytes(key), null, DataProtectionScope.CurrentUser));
+            System.IO.File.Move(tmp, File, true);
+        }
+        catch
+        {
+            try { if (System.IO.File.Exists(tmp)) System.IO.File.Delete(tmp); } catch (IOException) { }
+            throw;
+        }
     }
 
     public static bool LooksRight(string key) => key.StartsWith("sk-or-", StringComparison.Ordinal) && key.All(c => c is > ' ' and < (char)127);

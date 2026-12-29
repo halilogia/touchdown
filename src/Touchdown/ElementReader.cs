@@ -6,6 +6,7 @@ namespace Touchdown;
 internal static class ElementReader
 {
     private const int Most = 120;
+    private static readonly object RunLock = new();
     private static Task? _running;
 
     /// <summary>Why the last reading failed, for the self-check and the log.</summary>
@@ -18,7 +19,7 @@ internal static class ElementReader
     ];
 
     public static async Task<IReadOnlyList<ScreenElement>> ReadAsync(IntPtr window, int width, int height, double scale, CancellationToken ct, int screenX = 0, int screenY = 0, int timeoutMs = 900) =>
-        await Limited(() => Read(window, width, height, scale, screenX, screenY), timeoutMs, ct) ?? [];
+        window == IntPtr.Zero ? [] : await Limited(() => Read(window, width, height, scale, screenX, screenY), timeoutMs, ct) ?? [];
 
     public static Task<string?> NameAtAsync(int x, int y, CancellationToken ct) =>
         Limited<string>(() => AutomationElement.FromPoint(new System.Windows.Point(x, y))?.Current.Name ?? "", 500, ct);
@@ -70,11 +71,23 @@ internal static class ElementReader
 
     private static async Task<T?> Limited<T>(Func<T> read, int ms, CancellationToken ct) where T : class
     {
-        // A window that did not answer last time may still be busy: do not pile up requests on it.
-        if (_running is { IsCompleted: false }) return null;
-        var task = Task.Run(() => { try { return read(); } catch (Exception e) { LastError = $"{e.GetType().Name}: {e.Message}"; return null; } }, CancellationToken.None);
-        _running = task;
-        return await Task.WhenAny(task, Task.Delay(ms, ct)) == task ? await task : null;
+        Task<T?> task;
+        lock (RunLock)
+        {
+            // A window that did not answer last time may still be busy: do not pile up requests on it.
+            if (_running is { IsCompleted: false }) return null;
+            task = Task.Run(() => { try { return read(); } catch (Exception e) { LastError = $"{e.GetType().Name}: {e.Message}"; return null; } }, CancellationToken.None);
+            _running = task;
+        }
+        using var delayCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        var delay = Task.Delay(ms, delayCts.Token);
+        if (await Task.WhenAny(task, delay) == task)
+        {
+            delayCts.Cancel();
+            return await task;
+        }
+        ct.ThrowIfCancellationRequested();
+        return null;
     }
 
     private static async Task<T?> LimitedValue<T>(Func<T> read, int ms, CancellationToken ct) where T : struct

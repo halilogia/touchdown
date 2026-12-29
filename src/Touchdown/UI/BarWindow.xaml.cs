@@ -16,6 +16,7 @@ public partial class BarWindow : Window, IUserSurface
 {
     internal const double FullWidth = 400, MiniWidth = 228;
     private static readonly HttpClient Http = new() { Timeout = Timeout.InfiniteTimeSpan };
+    private static readonly Dictionary<string, Brush> DotBrushes = new(StringComparer.OrdinalIgnoreCase);
 
     private readonly DispatcherTimer _tick = new() { Interval = TimeSpan.FromMilliseconds(300) };
     private readonly DispatcherTimer _updateTimer = new() { Interval = TimeSpan.FromHours(6) };
@@ -26,6 +27,7 @@ public partial class BarWindow : Window, IUserSurface
     private readonly Stopwatch _clock = new();
     private AppSettings _settings = AppSettings.Load();
     private IntPtr _handle, _lastOther;
+    private UserInput? _userInput;
     private CancellationTokenSource? _running;
     private TaskCompletionSource<bool>? _question;
     private Progress _progress = new(Phase.Thinking, 0, 0);
@@ -85,7 +87,18 @@ public partial class BarWindow : Window, IUserSurface
                 _ = CloseAfterFollowingAsync();
             }
         };
-        Closed += (_, _) => { _collapseTimer.Stop(); _updateTimer.Stop(); _tray?.Dispose(); _ring.Close(); _drawings.Close(); _caption.Close(); _voice.Dispose(); };
+        Closed += (_, _) =>
+        {
+            _collapseTimer.Stop();
+            _updateTimer.Stop();
+            if (_handle != IntPtr.Zero) Native.UnregisterHotKey(_handle, 1);
+            _userInput?.Dispose();
+            _tray?.Dispose();
+            _ring.Close();
+            _drawings.Close();
+            _caption.Close();
+            _voice.Dispose();
+        };
         _tick.Tick += (_, _) => Tick();
         _updateTimer.Tick += (_, _) => _ = CheckForUpdatesAsync(manual: false);
         _collapseTimer.Tick += (_, _) =>
@@ -164,7 +177,7 @@ public partial class BarWindow : Window, IUserSurface
         HwndSource.FromHwnd(_handle)!.AddHook(OnMessage);
         if (!SetShortcut(_settings.Shortcut))
             ShowStatus(T("Kısayolu başka bir program kullanıyor. Ayarlardan diğerini seçebilirsin.", "Another program uses the shortcut. You can choose the other one in settings."), "");
-        _ = new UserInput(ClearDrawings, () => Dispatcher.BeginInvoke(() => _running?.Cancel()), () => Dispatcher.BeginInvoke(OnUserTouch), ApproveByKey);
+        _userInput = new UserInput(ClearDrawings, () => Dispatcher.BeginInvoke(() => _running?.Cancel()), () => Dispatcher.BeginInvoke(OnUserTouch), ApproveByKey);
         _ring.Show();
         _tick.Start();
         if (System.Windows.Application.Current is not null)
@@ -215,9 +228,23 @@ public partial class BarWindow : Window, IUserSurface
     {
         if (!IsVisible) Show();
         WindowState = WindowState.Normal;
+        EnsureOnScreen();
         if (_running is not null) return;
         Activate();
         Goal.Focus();
+    }
+
+    internal void EnsureOnScreen()
+    {
+        double width = ActualWidth > 0 ? ActualWidth : (double.IsNaN(Width) ? FullWidth : Width);
+        double height = ActualHeight > 0 ? ActualHeight : 44;
+        var dpi = VisualTreeHelper.GetDpi(this);
+        var centerPx = new System.Drawing.Point((int)Math.Round((Left + width / 2) * dpi.DpiScaleX), (int)Math.Round((Top + height / 2) * dpi.DpiScaleY));
+        var screens = System.Windows.Forms.Screen.AllScreens;
+        if (screens.Any(s => s.WorkingArea.Contains(centerPx))) return;
+        var primary = System.Windows.Forms.Screen.PrimaryScreen!.WorkingArea;
+        Left = primary.Left / dpi.DpiScaleX + Math.Max(6, (primary.Width / dpi.DpiScaleX - width) / 2);
+        Top = primary.Top / dpi.DpiScaleY + 6;
     }
 
     private void ToggleVisible()
@@ -250,7 +277,7 @@ public partial class BarWindow : Window, IUserSurface
         ShowListening(true);
         try
         {
-            if (!model.IsInstalled)
+            if (!model.IsInstalled || !await model.IsHealthyAsync(round.Cancel.Token))
             {
                 Hint.Text = T("Konuşma dosyası hazırlanıyor…", "Preparing the speech file…");
                 await model.InstallAsync(Http,
@@ -343,7 +370,7 @@ public partial class BarWindow : Window, IUserSurface
         try
         {
             var model = Speech;
-            if (!model.IsInstalled)
+            if (!model.IsInstalled || !await model.IsHealthyAsync(stop))
                 await model.InstallAsync(Http,
                     mb => Dispatcher.BeginInvoke(() => { if (!stop.IsCancellationRequested) ShowHeard(T($"Ses modeli iniyor… {mb:0} / 68 MB", $"Downloading speech model… {mb:0} / 68 MB"), SpeechCaption.CaptionKind.Live, persist: true); }),
                     stop);
@@ -481,7 +508,8 @@ public partial class BarWindow : Window, IUserSurface
         try
         {
             if (_lastOther != IntPtr.Zero) await Task.Delay(150);
-            var runner = new TaskRunner(new OpenRouterModel(Http, key, _settings.Model), new WindowsDesktop(this, _settings.Speed, _settings.Monitor, _settings.FastCapture), log,
+            using var desktop = new WindowsDesktop(this, _settings.Speed, _settings.Monitor, _settings.FastCapture);
+            var runner = new TaskRunner(new OpenRouterModel(Http, key, _settings.Model), desktop, log,
                 new Limits(Dollars: _settings.Budget), p => Dispatcher.BeginInvoke(() => ShowProgress(p)))
                 {
                     QuickSteps = _settings.QuickSteps && OpenRouterModel.CanSkipThinking(_settings.Model), Instructions = _settings.Instructions,
@@ -732,7 +760,13 @@ public partial class BarWindow : Window, IUserSurface
 
     private void SetDot(string color, bool pulsing)
     {
-        Dot.Fill = (Brush)new BrushConverter().ConvertFromString(color)!;
+        if (!DotBrushes.TryGetValue(color, out var brush))
+        {
+            brush = (Brush)new BrushConverter().ConvertFromString(color)!;
+            if (brush.CanFreeze) brush.Freeze();
+            DotBrushes[color] = brush;
+        }
+        Dot.Fill = brush;
         Dot.BeginAnimation(OpacityProperty, pulsing && SystemParameters.ClientAreaAnimation
             ? new DoubleAnimation(1, 0.3, TimeSpan.FromMilliseconds(700)) { AutoReverse = true, RepeatBehavior = RepeatBehavior.Forever }
             : null);
@@ -886,19 +920,18 @@ public partial class BarWindow : Window, IUserSurface
         if (wasFollowing) SetFollowing(false);
         Motion.Reveal(StatusPanel, false);
         var window = new SetupWindow(_settings, Http) { Owner = this };
-        bool completed = window.ShowDialog() == true;
+        window.ShowDialog();
         _settingsOpen = false;
-        if (completed)
+        if (window.Outcome == SetupOutcome.Completed)
         {
             _settings = window.Result;
             Texts.Language = _settings.Language!;
             ShowTexts();
             PrepareSpeech();
         }
-        else if (!_settings.SetupDone)
+        else if (window.Outcome == SetupOutcome.Skipped)
         {
-            _settings = _settings with { SetupDone = true };
-            try { _settings.Save(); } catch (Exception) { }
+            _settings = window.Result;
         }
         if (wasFollowing && !_micMuted && Speech.IsInstalled) SetFollowing(true);
         Goal.Focus();

@@ -351,6 +351,7 @@ internal static class InputSender
     {
         char c = normalized[index];
         if (c == '\n') return [MakeKey(0x0D, '\0', 0), MakeKey(0x0D, '\0', KeyUp)];
+        if (c == '\t') return [MakeKey(0x09, '\0', 0), MakeKey(0x09, '\0', KeyUp)];
         if (c == ' ') return [MakeKey(0x20, '\0', 0), MakeKey(0x20, '\0', KeyUp)];
         if (char.IsHighSurrogate(c) && index + 1 < normalized.Length && char.IsLowSurrogate(normalized[index + 1]))
         {

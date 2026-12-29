@@ -12,8 +12,8 @@ public sealed class TaskMemory(string file)
     private const int MaxTasks = 12, MaxFacts = 40, MaxPrograms = 30, MaxControls = 20, MaxText = 200, MaxKey = 60, MaxSessionNotes = 1000;
     private static readonly TimeSpan SessionFreshness = TimeSpan.FromHours(24);
     private static readonly string[] Browsers = ["chrome", "msedge", "firefox", "brave", "opera", "vivaldi"];
-    private static readonly string[] SecretKeys = ["password", "parola", "şifre", "sifre", "api_key", "apikey", "secret", "token"];
-    private static readonly string[] SecretPrefixes = ["sk-or-", "sk-proj-", "ghp_", "gho_", "AIza"];
+    private static readonly string[] SecretKeys = ["password", "parola", "şifre", "sifre", "api_key", "apikey", "secret", "token", "cvv", "card_number", "credit_card", "tc_kimlik"];
+    private static readonly string[] SecretPrefixes = ["sk-or-", "sk-proj-", "sk-ant-", "ghp_", "gho_", "ghs_", "xoxb-", "xoxp-", "Bearer ", "AIza"];
 
     public sealed record PastTask(DateTime When, string Goal, string Ending, string Message);
     public sealed record Program(string Name, List<KnownControl> Controls);
@@ -158,7 +158,17 @@ public sealed class TaskMemory(string file)
     {
         var folder = Path.GetDirectoryName(file);
         if (!string.IsNullOrEmpty(folder)) Directory.CreateDirectory(folder);
-        File.WriteAllText(file, JsonSerializer.Serialize(_content));
+        var tmp = file + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
+        {
+            File.WriteAllText(tmp, JsonSerializer.Serialize(_content));
+            File.Move(tmp, file, true);
+        }
+        catch
+        {
+            try { if (File.Exists(tmp)) File.Delete(tmp); } catch (IOException) { }
+            throw;
+        }
     }
 
     private static bool LooksLikeSecret(string key, string value) =>

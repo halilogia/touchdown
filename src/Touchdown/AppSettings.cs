@@ -20,6 +20,16 @@ public sealed record AppSettings(string Model = "anthropic/claude-haiku-5.5", do
     public void Save()
     {
         Directory.CreateDirectory(KeyStore.Folder);
-        System.IO.File.WriteAllText(File, JsonSerializer.Serialize(this));
+        var tmp = File + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
+        {
+            System.IO.File.WriteAllText(tmp, JsonSerializer.Serialize(this));
+            System.IO.File.Move(tmp, File, true);
+        }
+        catch
+        {
+            try { if (System.IO.File.Exists(tmp)) System.IO.File.Delete(tmp); } catch (IOException) { }
+            throw;
+        }
     }
 }

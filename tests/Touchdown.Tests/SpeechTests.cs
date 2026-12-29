@@ -59,6 +59,8 @@ public class SpeechTests
     [TestCase("dur artık", true)]
     [TestCase("Müziği durdur", false)]
     [TestCase("Stop.", true)]
+    [TestCase("STOP IT", true)]
+    [TestCase("CANCEL IT", true)]
     [TestCase("Never mind.", true)]
     [TestCase("Stop the music", false)]
     [TestCase("durumu göster", false)]
@@ -66,6 +68,7 @@ public class SpeechTests
 
     [TestCase("Evet.", true)]
     [TestCase("Go ahead.", true)]
+    [TestCase("ALLOW IT", true)]
     [TestCase("Tamam", false)]
     [TestCase("Evet ama önce tarihi düzelt", false)]
     public void OnlyAPlainYes_Allows(string text, bool allows) => Assert.That(SpokenWords.IsApproval(text), Is.EqualTo(allows));
@@ -129,14 +132,24 @@ public class SpeechTests
         }
     }
 
-    private sealed class FakeRangeHandler(byte[] payload) : HttpMessageHandler
+    private sealed class FakeRangeHandler : HttpMessageHandler
     {
+        private readonly Dictionary<string, byte[]> _files;
+        private readonly byte[]? _defaultPayload;
+
+        public FakeRangeHandler(byte[] payload) => (_files, _defaultPayload) = (new(StringComparer.OrdinalIgnoreCase), payload);
+        public FakeRangeHandler(IReadOnlyDictionary<string, byte[]> files) => (_files, _defaultPayload) = (new(files, StringComparer.OrdinalIgnoreCase), null);
+
         public List<long?> RequestedRanges { get; } = [];
+        public List<(string Name, long? From)> Requests { get; } = [];
 
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
+            var name = Path.GetFileName(request.RequestUri!.AbsolutePath);
+            var payload = _files.TryGetValue(name, out var found) ? found : _defaultPayload!;
             long? from = request.Headers.Range?.Ranges.FirstOrDefault()?.From;
             RequestedRanges.Add(from);
+            Requests.Add((name, from));
             if (from is long start && start > 0 && start < payload.Length)
             {
                 var slice = payload[(int)start..];
@@ -192,6 +205,56 @@ public class SpeechTests
             Assert.That(handler.RequestedRanges, Is.EqualTo(new long?[] { 1000, null }));
             Assert.That(model.IsInstalledIn(dir), Is.True);
             Assert.That(await File.ReadAllBytesAsync(Path.Combine(dir, "model.onnx")), Is.EqualTo(payload));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Test]
+    public async Task InstallToAsync_RepairsOnlyCorruptedExistingFile_SkipsHealthyFiles_AndResumesPartial()
+    {
+        byte[] healthy = Enumerable.Range(0, 1500).Select(i => (byte)(i % 241)).ToArray();
+        byte[] corruptValid = Enumerable.Range(0, 2200).Select(i => (byte)((i * 7) % 239)).ToArray();
+        byte[] partialValid = Enumerable.Range(0, 3000).Select(i => (byte)((i * 13) % 233)).ToArray();
+        static string Sha(byte[] data) => Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(data)).ToLowerInvariant();
+
+        var dir = Path.Combine(Path.GetTempPath(), "touchdown-stt-repair-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            await File.WriteAllBytesAsync(Path.Combine(dir, "healthy.onnx"), healthy);
+            var badBytes = (byte[])corruptValid.Clone();
+            badBytes[500] ^= 0xFF; // same length, corrupted in place
+            await File.WriteAllBytesAsync(Path.Combine(dir, "corrupt.onnx"), badBytes);
+
+            var twoFileModel = new SpeechModel("tr", "test", "test", "https://example.test/", ".onnx",
+                [("healthy.onnx", Sha(healthy)), ("corrupt.onnx", Sha(corruptValid))]);
+            Assert.That(twoFileModel.IsInstalledIn(dir), Is.True);
+            Assert.That(await twoFileModel.VerifyInAsync(dir, CancellationToken.None), Is.False);
+
+            await File.WriteAllBytesAsync(Path.Combine(dir, "partial.onnx.part"), partialValid[..1200]);
+
+            var model = new SpeechModel("tr", "test", "test", "https://example.test/", ".onnx",
+                [("healthy.onnx", Sha(healthy)), ("corrupt.onnx", Sha(corruptValid)), ("partial.onnx", Sha(partialValid))]);
+            var handler = new FakeRangeHandler(new Dictionary<string, byte[]>
+            {
+                ["healthy.onnx"] = healthy,
+                ["corrupt.onnx"] = corruptValid,
+                ["partial.onnx"] = partialValid
+            });
+            using var http = new HttpClient(handler);
+
+            await model.InstallToAsync(dir, http, _ => { }, CancellationToken.None);
+
+            Assert.That(handler.Requests, Is.EqualTo(new (string, long?)[] { ("corrupt.onnx", null), ("partial.onnx", 1200) }));
+            Assert.That(await File.ReadAllBytesAsync(Path.Combine(dir, "healthy.onnx")), Is.EqualTo(healthy));
+            Assert.That(await File.ReadAllBytesAsync(Path.Combine(dir, "corrupt.onnx")), Is.EqualTo(corruptValid));
+            Assert.That(await File.ReadAllBytesAsync(Path.Combine(dir, "partial.onnx")), Is.EqualTo(partialValid));
+            Assert.That(await model.VerifyInAsync(dir, CancellationToken.None), Is.True);
+
+            // Running InstallToAsync again when all files are healthy must not download anything.
+            int beforeCount = handler.Requests.Count;
+            await model.InstallToAsync(dir, http, _ => { }, CancellationToken.None);
+            Assert.That(handler.Requests.Count, Is.EqualTo(beforeCount));
         }
         finally { Directory.Delete(dir, true); }
     }

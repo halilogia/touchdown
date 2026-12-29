@@ -32,7 +32,7 @@ public static class PlanReader
             foreach (var a in list.EnumerateArray())
                 actions.Add(new AgentAction(
                     Text(a, "op"), Number(a, "x"), Number(a, "y"), Number(a, "x2"), Number(a, "y2"),
-                    a.TryGetProperty("id", out var id) && id.ValueKind == JsonValueKind.Number ? id.GetInt32() : null,
+                    TryInt(a, "id"),
                     Text(a, "text"), (int)Number(a, "amount"), Flag(a, "risky"), Text(a, "why"), Text(a, "color")));
         if (list.ValueKind == JsonValueKind.Array && list.EnumerateArray().Any(LacksTarget))
             throw new FormatException("a step does not say where");
@@ -163,6 +163,15 @@ public static class PlanReader
         "sketch" => string.IsNullOrWhiteSpace(Text(a, "text")),
         _ => false
     };
+
+    private static int? TryInt(JsonElement e, string name)
+    {
+        if (!e.TryGetProperty(name, out var v) || v.ValueKind != JsonValueKind.Number) return null;
+        if (v.TryGetInt32(out var i)) return i;
+        if (v.TryGetDouble(out var d) && double.IsFinite(d) && Math.Abs(d - Math.Round(d)) < 1e-6 && d >= int.MinValue && d <= int.MaxValue)
+            return (int)Math.Round(d);
+        return null;
+    }
 
     private static bool IsNumber(JsonElement e, string name) => e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Number;
     private static string Text(JsonElement e, string name) =>

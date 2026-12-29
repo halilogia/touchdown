@@ -152,7 +152,14 @@ public sealed class OpenRouterModel(HttpClient http, string apiKey, string model
     /// <summary>New OpenRouter accounts get about 20 requests a minute for some models. The next minute is waited for instead of ending the task.</summary>
     internal static TimeSpan LimitPause(HttpResponseMessage response, int attempt)
     {
-        var asked = response.Headers.RetryAfter?.Delta ?? TimeSpan.FromSeconds(attempt * 15);
+        TimeSpan asked;
+        if (response.Headers.RetryAfter?.Delta is { } delta)
+            asked = delta;
+        else if (response.Headers.RetryAfter?.Date is { } date)
+            asked = date - DateTimeOffset.UtcNow;
+        else
+            asked = TimeSpan.FromSeconds(attempt * 15);
+        if (asked < TimeSpan.Zero) return TimeSpan.Zero;
         return asked > LongestPause ? LongestPause : asked;
     }
 
@@ -194,7 +201,7 @@ public sealed class OpenRouterModel(HttpClient http, string apiKey, string model
                 ["reasoning"] = quick ? new JsonObject { ["enabled"] = false } : new JsonObject { ["effort"] = SupportedEffort(thinking) },
                 ["usage"] = new JsonObject { ["include"] = true },
                 ["tools"] = new JsonArray(JsonNode.Parse(InLanguage(tool.ToJsonString()))!),
-                // Without thinking the model may forget the tool, so it is required then.
+                // Without thinking the model may forget the tool, so it is required then; with thinking enabled providers require "auto".
                 ["tool_choice"] = quick ? new JsonObject { ["type"] = "function", ["function"] = new JsonObject { ["name"] = tool["function"]!["name"]!.GetValue<string>() } } : "auto",
                 ["messages"] = new JsonArray(
                     new JsonObject { ["role"] = "system", ["content"] = SystemContent(InLanguage(system)) },
@@ -224,6 +231,7 @@ public sealed class OpenRouterModel(HttpClient http, string apiKey, string model
             {
                 using var request = new HttpRequestMessage(HttpMethod.Post, Endpoint);
                 request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", apiKey);
+                request.Headers.TryAddWithoutValidation("X-Title", "Touchdown");
                 request.Content = new StringContent(body.ToJsonString(), Encoding.UTF8, "application/json");
                 using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
                 timeout.CancelAfter(TimeSpan.FromSeconds(120));

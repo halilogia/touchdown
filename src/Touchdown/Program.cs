@@ -18,10 +18,16 @@ internal static class Program
         if (!first) { show.Set(); return; }
 
         KeyStore.AdoptOldFolder();
+        AppDomain.CurrentDomain.UnhandledException += (_, e) =>
+        {
+            try { new FileRunLog(false).Write("fatal", new { error = e.ExceptionObject?.ToString() ?? "unknown", terminating = e.IsTerminating }); }
+            catch (Exception) { }
+        };
         var app = new System.Windows.Application { ShutdownMode = System.Windows.ShutdownMode.OnMainWindowClose };
         app.DispatcherUnhandledException += (_, e) =>
         {
-            new FileRunLog(false).Write("crash", new { error = e.Exception.ToString() });
+            try { new FileRunLog(false).Write("crash", new { error = e.Exception.ToString() }); }
+            catch (Exception) { }
             System.Windows.MessageBox.Show(T("Beklenmeyen hata: ", "Unexpected error: ") + e.Exception.Message, "Touchdown");
         };
         var bar = new BarWindow();

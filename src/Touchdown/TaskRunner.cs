@@ -236,7 +236,8 @@ public sealed class TaskRunner(IModel model, IDesktop desktop, IRunLog log, Limi
                 }
                 else if (acted)
                 {
-                    await desktop.SettleAsync(ct);
+                    try { await desktop.SettleAsync(interrupt.Token); }
+                    catch (OperationCanceledException) when (!ct.IsCancellationRequested) { }
                 }
 
                 log.Write("results", new { turn, results });

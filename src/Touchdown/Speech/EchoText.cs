@@ -5,6 +5,7 @@ namespace Touchdown.Speech;
 /// <summary>Takes the PC's own voice, such as a game coach or a video, out of what the microphone heard.</summary>
 internal static class EchoText
 {
+    private static readonly CultureInfo TurkishCulture = CultureInfo.GetCultureInfo("tr-TR");
     /// <summary>Share of letters that may differ, because the microphone hears the speakers less clearly.</summary>
     private const double MaxDifference = 0.35;
     /// <summary>The user and the PC are often heard as one remark, so a few words at a time are compared.</summary>
@@ -42,17 +43,17 @@ internal static class EchoText
         if (words.Length == 0) return 0;
         // The first row is zero, so the similar part may begin anywhere; the smallest value of the last row is its best end.
         var above = new int[text.Length + 1];
+        var row = new int[text.Length + 1];
         for (int i = 1; i <= words.Length; i++)
         {
-            var row = new int[text.Length + 1];
             row[0] = i;
             for (int j = 1; j <= text.Length; j++)
                 row[j] = Math.Min(Math.Min(above[j], row[j - 1]) + 1, above[j - 1] + (words[i - 1] == text[j - 1] ? 0 : 1));
-            above = row;
+            (above, row) = (row, above);
         }
         return (double)above.Min() / words.Length;
     }
 
     private static string Letters(string text) =>
-        new(text.ToLower(CultureInfo.GetCultureInfo("tr-TR")).Where(char.IsLetterOrDigit).ToArray());
+        new(text.ToLower(TurkishCulture).Where(char.IsLetterOrDigit).ToArray());
 }

@@ -18,7 +18,7 @@ public interface IUserSurface
 }
 
 /// <summary>The screen of this PC: looks, waits and acts on it across single or multiple monitors.</summary>
-public sealed class WindowsDesktop(IUserSurface user, ActionSpeed speed = ActionSpeed.Balanced, string monitor = AppSettings.ActiveMonitor, bool fastCapture = false) : IDesktop
+public sealed class WindowsDesktop(IUserSurface user, ActionSpeed speed = ActionSpeed.Balanced, string monitor = AppSettings.ActiveMonitor, bool fastCapture = false) : IDesktop, IDisposable
 {
     internal const int DefaultPictureWidth = 1280, FastPictureWidth = 1024;
     internal const long DefaultJpegQuality = 85L, FastJpegQuality = 75L;
@@ -346,5 +346,12 @@ public sealed class WindowsDesktop(IUserSurface user, ActionSpeed speed = Action
             return grey;
         }
         finally { small.UnlockBits(data); }
+    }
+
+    public void Dispose()
+    {
+        _seen?.Dispose();
+        _seen = null;
+        _seenGrey = null;
     }
 }

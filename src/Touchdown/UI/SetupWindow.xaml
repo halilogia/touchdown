@@ -26,6 +26,7 @@
                 <Button x:Name="PrimaryButton" DockPanel.Dock="Right" Style="{StaticResource Main}" Margin="8,0,0,0" Click="OnPrimary"/>
                 <Button x:Name="SkipButton" DockPanel.Dock="Right" Background="Transparent" Foreground="{StaticResource Quiet}" Click="OnSkip" Visibility="Collapsed"/>
             </DockPanel>
+            <TextBlock x:Name="SaveError" DockPanel.Dock="Bottom" Foreground="#FF9B87" FontSize="12" TextWrapping="Wrap" Margin="0,8,0,0" Visibility="Collapsed"/>
 
             <!-- Step content -->
             <Grid>
