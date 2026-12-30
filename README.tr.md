@@ -24,7 +24,12 @@ Bilgisayar kullanan ajanlar uzun işi yarıda bırakıp "bitti" diyebiliyor. Tou
 - **Beklemek ücretsiz.** Sayfa açılırken veya rakip düşünürken ekranı program izler, model çağrılmaz.
 - **Eski ekrana göre adım atılmaz.** Model düşünürken karşı taraf bir şey yaptıysa eskiyen adım atılır, yeniden karar verilir.
 - **Kendi imleci ve isteğe bağlı fare duraklatması.** Touchdown çalışırken kendi sarı imlecini gösterir; tıklama, sürükleme ve kaydırma bitince gerçek fareni bıraktığın yere geri koyar. Varsayılan olarak fare veya klavyeye dokununca iş duraklamaz; istersen Ayarlar → Genel bölümünden açabilirsin. Durdur düğmesi veya iki kez Esc çalışan işi bitirir, oturumu kapatmaz.
-- **Kesin sınır.** Her iş senin dolar sınırında, 300 adımda veya 60 dakikada durur ve aynı miktar kadar daha sürsün mü diye sorar. Dolar sınırına her adımın başında bakıldığı için az miktarda aşılabilir.
+- **Kesin sınır.** Her iş senin dolar sınırında, günlük harcama sınırında (`spend.json`), 300 adımda veya 60 dakikada durur ve aynı miktar kadar daha sürsün mü diye sorar.
+- **Daha hızlı ve isabetli çalışma.** Yavaş yönetilen UIA yerine doğrudan native COM UI Automation (`IUIAutomation2` / `CUIAutomation8`) kullanır; güvenli adımları akış gelirken yürütür, küçük JSON hatalarını onarır, küçük yazılar için 2× `closeup` kırpması gönderir ve `DoneGate` ile yeni beliren onay düğmelerini kaçırmaz.
+- **Yerel gizlilik kalkanı.** API anahtarlarını, JWT/PEM anahtarlarını, kart numaralarını (Luhn) ve şifre kutularını yerelde gizler; şifre yöneticisi ve banka pencerelerinin gerçek görüntüsünü API'ye göndermez.
+- **Ödünç fare ve arka plan tarayıcısı.** Fareni oynatmadığın sürece tıklama sonrası imleci bıraktığın yere geri koyar. Görevin başına `arka planda ` yazarak (veya menüden) farene hiç dokunmadan izole köşe WebView2 penceresinde web görevleri çalıştırabilirsin.
+- **Arka plan pencere izleyici.** `izle: ` ön ekiyle (veya menüden) açık bir pencereyi yalnızca görüntü değiştiğinde model sorarak düşük maliyetle izler ve koşul sağlanınca bildirir.
+- **OpenRouter veya ChatGPT Plus/Pro.** Ayarlar → Model bölümünden OpenRouter anahtarıyla (DeepSeek için sıfır veri saklama yönlendirmeli) veya PKCE OAuth ile doğrudan ChatGPT Plus/Pro planınla kullanabilirsin.
 
 ## Kullanım
 
@@ -80,4 +85,4 @@ Türkçe: **Powered by mihu** ([turkish-stt-66m-v2](https://huggingface.co/mihua
 
 ## Lisans
 
-[GPL-3.0](LICENSE). [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) (Apache-2.0) ve [NAudio](https://github.com/naudio/NAudio) (MIT) kullanır.
+[GPL-3.0](LICENSE). [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) (Apache-2.0), [NAudio](https://github.com/naudio/NAudio) (MIT), Microsoft WebView2 SDK ve [kenveroworks/benson](https://github.com/kenveroworks/benson) (MIT) bileşenlerini kullanır; ayrıntılar için [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

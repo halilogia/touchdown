@@ -7,7 +7,10 @@ using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Threading;
+using Touchdown.ChatGPT;
+using Touchdown.Errands;
 using Touchdown.Speech;
+using Touchdown.Watching;
 
 namespace Touchdown.UI;
 
@@ -47,6 +50,10 @@ public partial class BarWindow : Window, IUserSurface
     private TrayIcon? _tray;
     private AppUpdater.UpdateAvailable? _availableUpdate;
     private readonly VoiceInput _voice = new();
+    private readonly ChatGPTSession _chatGpt = new(http: Http);
+    private readonly SpendingGuard _spending = new();
+    private readonly ErrandDesk _errands;
+    private readonly WatchDesk _watcher;
     private Listening? _listening;
     private TaskRunner? _runner;
     private TaskHistory _session = new();
@@ -68,6 +75,16 @@ public partial class BarWindow : Window, IUserSurface
     {
         InitializeComponent();
         Texts.Language = _settings.Language ?? SystemDefault;
+        _errands = new ErrandDesk(name => new WebViewErrandWindow(name));
+        _errands.Changed += state => Dispatcher.BeginInvoke(() => OnErrandChanged(state));
+        _errands.Completed += state => Dispatcher.BeginInvoke(() => OnErrandCompleted(state));
+        _watcher = new WatchDesk(
+            hwnd => WindowCapture.Capture(hwnd),
+            JudgeWatchAsync,
+            () => _running is not null,
+            hwnd => WindowCapture.CloseWindow(hwnd));
+        _watcher.Alerted += alert => Dispatcher.BeginInvoke(() => OnWatchAlert(alert));
+        _watcher.Changed += () => Dispatcher.BeginInvoke(UpdateMenuActionTexts);
         ShowTexts();
         SourceInitialized += (_, _) => Prepare();
         Loaded += (_, _) =>
@@ -75,7 +92,7 @@ public partial class BarWindow : Window, IUserSurface
             Left = SystemParameters.WorkArea.Left + (SystemParameters.WorkArea.Width - ActualWidth) / 2;
             Top = SystemParameters.WorkArea.Top + 6;
             Goal.Focus();
-            if (System.Windows.Application.Current is not null && !_settings.SetupDone && (KeyStore.Load() is null || !Speech.IsInstalled))
+            if (System.Windows.Application.Current is not null && !_settings.SetupDone && (!HasActiveProviderAuth() || !Speech.IsInstalled))
                 Dispatcher.BeginInvoke(DispatcherPriority.Loaded, OpenSetupWizard);
         };
         Closing += (_, e) =>
@@ -103,6 +120,8 @@ public partial class BarWindow : Window, IUserSurface
             if (_handle != IntPtr.Zero) Native.UnregisterHotKey(_handle, 1);
             _userInput?.Dispose();
             _tray?.Dispose();
+            _errands.Dispose();
+            _watcher.Dispose();
             _ring.Close();
             _drawings.Close();
             _caption.Close();
@@ -126,6 +145,7 @@ public partial class BarWindow : Window, IUserSurface
         Label(MenuButton, T("Menü", "Menu"));
         SettingsItem.Header = T("Ayarlar", "Settings");
         SetupItem.Header = T("Kurulum sihirbazı", "Setup wizard");
+        UpdateMenuActionTexts();
         MinimizeItem.Header = T("Küçült", "Minimize");
         CloseItem.Header = T("Kapat", "Close");
         ShowUpdateTexts();
@@ -276,7 +296,7 @@ public partial class BarWindow : Window, IUserSurface
     {
         if (_listening is not null) { _listening.Done.Cancel(); return; }
         if (_running is not null) return;
-        if (KeyStore.Load() is null) { OpenSettings(KeyFirst); return; }
+        if (!HasActiveProviderAuth()) { OpenSettings(AuthMissingMessage); return; }
 
         var round = _listening = new Listening();
         var model = Speech;
@@ -495,12 +515,187 @@ public partial class BarWindow : Window, IUserSurface
     private Task<bool> AskToGoOnAsync(string reached, CancellationToken ct) =>
         AskAsync(reached + "\n" + T("İzin verirsen aynı sınır kadar daha sürer.", "If you allow it, it goes on for the same amount again."), ct);
 
+    private void UpdateMenuActionTexts()
+    {
+        WatchItem.Header = _watcher.Active.Count > 0
+            ? T($"İzlemeyi durdur ({_watcher.Active.Count})", $"Stop watching ({_watcher.Active.Count})")
+            : T("Aktif pencereyi izle…", "Watch active window…");
+        ErrandItem.Header = _errands.Active.Count > 0
+            ? T($"Arka plan işlerini durdur ({_errands.Active.Count})", $"Stop background tasks ({_errands.Active.Count})")
+            : T("Arka planda görev başlat…", "Start background task…");
+    }
+
+    private bool HasActiveProviderAuth() =>
+        _settings.Provider == AppSettings.ChatGptProvider ? _chatGpt.IsSignedIn : KeyStore.Load() is not null;
+
+    private string AuthMissingMessage =>
+        _settings.Provider == AppSettings.ChatGptProvider
+            ? T("Önce Ayarlar'dan ChatGPT hesabına giriş yap.", "Sign in to your ChatGPT account in Settings first.")
+            : KeyFirst;
+
+    private IModel CreateModel(string? openRouterKey) =>
+        _settings.Provider == AppSettings.ChatGptProvider
+            ? new ChatGPTPlanModel(_chatGpt, Http)
+            : new OpenRouterModel(Http, openRouterKey!, _settings.Model);
+
+    private async Task<(string Text, double Cost)> AskAuxJsonAsync(string systemPrompt, string userPrompt, byte[]? jpeg, CancellationToken ct)
+    {
+        if (_settings.Provider == AppSettings.ChatGptProvider)
+        {
+            var chatModel = new ChatGPTPlanModel(_chatGpt, Http);
+            var (text, cost) = await chatModel.AskJsonAsync(systemPrompt, userPrompt, ct);
+            return (text, cost);
+        }
+        var key = KeyStore.Load() ?? throw new ModelException(KeyFirst);
+        var orModel = new OpenRouterModel(Http, key, _settings.Model);
+        var res = await orModel.AskJsonAsync(systemPrompt, userPrompt, jpeg, ct);
+        _spending.Record(res.Cost);
+        return res;
+    }
+
+    private async Task<(bool Matched, string Summary, double Cost)> JudgeWatchAsync(WatchOrder order, byte[] jpeg, CancellationToken ct)
+    {
+        const string system = """
+            You watch a Windows app window for the user. Look at the screenshot and decide if the CONDITION is now met.
+            Reply ONLY with raw JSON: {"matched": true|false, "summary": "one short sentence"}.
+            """;
+        var prompt = $"WINDOW: {PrivacyRedactor.Redact(order.WindowTitle)} ({order.ProcessName})\nCONDITION: {order.Condition}";
+        var (text, cost) = await AskAuxJsonAsync(system, prompt, jpeg, ct);
+        try
+        {
+            using var doc = PlanReader.RepairAndParse(text);
+            bool matched = doc.RootElement.TryGetProperty("matched", out var m) && m.ValueKind == System.Text.Json.JsonValueKind.True;
+            var summary = doc.RootElement.TryGetProperty("summary", out var s) && s.ValueKind == System.Text.Json.JsonValueKind.String ? s.GetString()! : order.Condition;
+            return (matched, summary, cost);
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            return (false, T("Görüntü yorumlanamadı.", "Could not interpret the snapshot."), cost);
+        }
+    }
+
+    private static string? StripPrefix(string text, params string[] prefixes)
+    {
+        foreach (var prefix in prefixes)
+            if (text.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                return text[prefix.Length..].Trim();
+        return null;
+    }
+
+    private void OnWatchMenu(object sender, RoutedEventArgs e)
+    {
+        if (_watcher.Active.Count > 0)
+        {
+            _watcher.CancelAll();
+            ShowStatus(T("Pencere izleme durduruldu.", "Window watching stopped."), "");
+            return;
+        }
+        Open();
+        if (Goal.Text.Trim().Length == 0)
+            Goal.Text = T("izle: ", "watch: ");
+        Goal.CaretIndex = Goal.Text.Length;
+        Goal.Focus();
+    }
+
+    private void OnErrandMenu(object sender, RoutedEventArgs e)
+    {
+        if (_errands.Active.Count > 0)
+        {
+            _errands.StopAll();
+            UpdateMenuActionTexts();
+            ShowStatus(T("Arka plan görevleri durduruldu.", "Background tasks stopped."), "");
+            return;
+        }
+        Open();
+        if (Goal.Text.Trim().Length == 0)
+            Goal.Text = T("arka planda ", "in the background ");
+        Goal.CaretIndex = Goal.Text.Length;
+        Goal.Focus();
+    }
+
+    private void StartBackgroundErrand(string errandGoal)
+    {
+        if (!HasActiveProviderAuth()) { OpenSettings(AuthMissingMessage); return; }
+        var (started, _, msg) = _errands.Start(
+            name: null,
+            goal: errandGoal,
+            initialUrl: null,
+            askModel: async (sys, usr, ct) => (await AskAuxJsonAsync(sys, usr, null, ct)).Text,
+            askUser: (state, desc, ct) => AskAsync($"{state.Name}\n{desc}", ct));
+        UpdateMenuActionTexts();
+        ShowStatus(started ? T($"Arka plan görevi başlatıldı: {errandGoal}", $"Background task started: {errandGoal}") : msg, "");
+        if (started) Goal.Clear();
+    }
+
+    private void StartWindowWatch(string condition)
+    {
+        if (!HasActiveProviderAuth()) { OpenSettings(AuthMissingMessage); return; }
+        var hwnd = _lastOther;
+        if (hwnd == IntPtr.Zero || !WindowCapture.IsAlive(hwnd))
+        {
+            ShowStatus(T("İzlenecek açık bir pencere bulunamadı. Önce o pencereye tıkla.", "No open window found to watch. Click that window first."), "");
+            return;
+        }
+        var order = new WatchOrder(
+            Guid.NewGuid(),
+            hwnd,
+            Native.WindowTitle(hwnd),
+            Native.ProcessName(hwnd),
+            condition,
+            CloseOnMatch: false,
+            MaxCostUsd: Math.Max(0.05, Math.Min(0.50, _settings.Budget)),
+            DateTimeOffset.UtcNow);
+        if (_watcher.TryStart(order, out var err))
+        {
+            ShowStatus(T($"İzleniyor: {order.WindowTitle} — {condition}", $"Watching: {order.WindowTitle} — {condition}"), "");
+            Goal.Clear();
+        }
+        else ShowStatus(err, "");
+    }
+
+    private void OnErrandChanged(ErrandState state)
+    {
+        UpdateMenuActionTexts();
+        if (_running is null && state.Status == ErrandStatus.WaitingApproval)
+            ShowStatus($"{state.Name}: {state.LastNote}", "");
+    }
+
+    private void OnErrandCompleted(ErrandState state)
+    {
+        UpdateMenuActionTexts();
+        System.Media.SystemSounds.Asterisk.Play();
+        if (_running is null)
+            ShowStatus($"{state.Name}: {state.Result ?? state.LastNote}", "");
+        else
+            ShowHeard($"{state.Name}: {state.Result ?? state.LastNote}", SpeechCaption.CaptionKind.Final);
+    }
+
+    private void OnWatchAlert(WatchAlert alert)
+    {
+        UpdateMenuActionTexts();
+        System.Media.SystemSounds.Asterisk.Play();
+        var text = $"{alert.Order.WindowTitle}: {alert.Summary}";
+        if (_running is null) ShowStatus(text, "");
+        else ShowHeard(text, SpeechCaption.CaptionKind.Final);
+    }
+
     private async Task StartAsync(bool spoken = false)
     {
         if (_listening is not null) { _listening.Done.Cancel(); return; }
         var goal = Goal.Text.Trim();
         if (goal.Length == 0 || _running is not null) return;
-        if (KeyStore.Load() is not { } key) { OpenSettings(KeyFirst); return; }
+        if (StripPrefix(goal, "arka planda ", "arkaplanda ", "in the background ", "background: ") is { Length: > 0 } errandGoal)
+        {
+            StartBackgroundErrand(errandGoal);
+            return;
+        }
+        if (StripPrefix(goal, "izle: ", "pencereyi izle: ", "watch: ", "watch window: ") is { Length: > 0 } watchCondition)
+        {
+            StartWindowWatch(watchCondition);
+            return;
+        }
+        if (!HasActiveProviderAuth()) { OpenSettings(AuthMissingMessage); return; }
+        var key = _settings.Provider == AppSettings.OpenRouterProvider ? KeyStore.Load() : null;
 
         var stop = _running = new CancellationTokenSource();
         var log = new FileRunLog(_settings.KeepPictures);
@@ -517,12 +712,19 @@ public partial class BarWindow : Window, IUserSurface
         try
         {
             if (_lastOther != IntPtr.Zero) await Task.Delay(150);
-            using var desktop = new WindowsDesktop(this, _settings.Speed, _settings.Monitor, _settings.FastCapture);
-            var runner = new TaskRunner(new OpenRouterModel(Http, key, _settings.Model), desktop, log,
+            using var desktop = new WindowsDesktop(this, _settings.Speed, _settings.Monitor, _settings.FastCapture, _settings.PrivacyShield, _settings.BorrowPointer);
+            bool useChatGpt = _settings.Provider == AppSettings.ChatGptProvider;
+            var runner = new TaskRunner(CreateModel(key), desktop, log,
                 new Limits(Dollars: _settings.Budget), p => Dispatcher.BeginInvoke(() => ShowProgress(p)))
                 {
-                    QuickSteps = _settings.QuickSteps && OpenRouterModel.CanSkipThinking(_settings.Model), Instructions = _settings.Instructions,
-                    Memory = _settings.Memory ? new TaskMemory(TaskMemory.DefaultFile) : null, History = _session, AskToGoOn = AskToGoOnAsync,
+                    QuickSteps = !useChatGpt && _settings.QuickSteps && OpenRouterModel.CanSkipThinking(_settings.Model),
+                    StreamActions = _settings.StreamActions,
+                    Spending = useChatGpt ? null : _spending,
+                    DailyLimit = useChatGpt ? 0 : _settings.DailyBudget,
+                    Instructions = _settings.Instructions,
+                    Memory = _settings.Memory ? new TaskMemory(TaskMemory.DefaultFile) : null,
+                    History = _session,
+                    AskToGoOn = AskToGoOnAsync,
                     OnStreamText = text => Dispatcher.BeginInvoke(() => ShowStreamText(text))
                 };
             _runner = runner;
@@ -963,7 +1165,7 @@ public partial class BarWindow : Window, IUserSurface
         bool wasFollowing = _following is not null;
         if (wasFollowing) SetFollowing(false);
         Motion.Reveal(StatusPanel, false);
-        var window = new SettingsWindow(_settings, SetShortcut, problem, onForget: () => _session = new()) { Owner = this };
+        var window = new SettingsWindow(_settings, SetShortcut, problem, onForget: () => _session = new(), chatGpt: _chatGpt) { Owner = this };
         double left = Left + (ActualWidth - window.Width) / 2;
         double top = Top + ActualHeight + 10;
         var work = System.Windows.Forms.Screen.FromHandle(_handle).WorkingArea;

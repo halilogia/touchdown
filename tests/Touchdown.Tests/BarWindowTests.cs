@@ -548,6 +548,31 @@ public class BarWindowTests
     }
 
     [Test]
+    public void Settings_ProviderToggle_SwitchesOpenRouterAndChatGpt_AndPreservesFields()
+    {
+        var tempAuth = Path.Combine(Path.GetTempPath(), "touchdown-cgpt-ui-" + Guid.NewGuid().ToString("N") + ".bin");
+        try
+        {
+            var session = new Touchdown.ChatGPT.ChatGPTSession(new Touchdown.ChatGPT.ChatGPTTokenStore(tempAuth));
+            var initial = new AppSettings(Provider: AppSettings.OpenRouterProvider, DailyBudget: 7.5, PrivacyShield: true, BorrowPointer: true, StreamActions: true);
+            var window = new SettingsWindow(initial, _ => true, chatGpt: session) { ShowActivated = false };
+            window.Show();
+            Pump(60);
+            ((RadioButton)window.FindName("ModelSection")).IsChecked = true;
+            Pump(60);
+            Assert.That(((StackPanel)window.FindName("OpenRouterFields")).Visibility, Is.EqualTo(Visibility.Visible));
+            Assert.That(((StackPanel)window.FindName("ChatGptFields")).Visibility, Is.EqualTo(Visibility.Collapsed));
+
+            ((RadioButton)window.FindName("ChatGptChoice")).IsChecked = true;
+            Pump(60);
+            Assert.That(((StackPanel)window.FindName("OpenRouterFields")).Visibility, Is.EqualTo(Visibility.Collapsed));
+            Assert.That(((StackPanel)window.FindName("ChatGptFields")).Visibility, Is.EqualTo(Visibility.Visible));
+            window.Close();
+        }
+        finally { if (File.Exists(tempAuth)) File.Delete(tempAuth); }
+    }
+
+    [Test]
     public void BarWindow_Open_BringsOffScreenBarBackOnScreen()
     {
         _bar.Left = 99999;

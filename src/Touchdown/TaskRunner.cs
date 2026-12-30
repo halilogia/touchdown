@@ -55,6 +55,15 @@ public sealed class TaskRunner(IModel model, IDesktop desktop, IRunLog log, Limi
     /// <summary>Called while the model is streaming its reply message, so the user can read it word by word.</summary>
     public Action<string>? OnStreamText { get; init; }
 
+    /// <summary>Runs safe non-risky actions sequentially as soon as they finish streaming.</summary>
+    public bool StreamActions { get; init; }
+
+    /// <summary>Persistent daily spend ledger. Null disables daily spending tracking.</summary>
+    public SpendingGuard? Spending { get; init; }
+
+    /// <summary>Daily USD cap enforced when <see cref="Spending"/> is set. Zero disables the daily cap.</summary>
+    public double DailyLimit { get; init; }
+
     /// <summary>The user counts as busy for this long after the last touch. Then the task goes on by itself.</summary>
     internal TimeSpan Busy { get; init; } = TimeSpan.FromSeconds(1.5);
 
@@ -85,11 +94,19 @@ public sealed class TaskRunner(IModel model, IDesktop desktop, IRunLog log, Limi
         var most = limits;
         var programs = new HashSet<string>();
         var effort = new EffortPolicy(QuickSteps);
+        var doneGate = new DoneGate();
         using var review = new StrategyReview(model, log, Memory);
-        double cost = 0;
+        double cost = 0, extraDaily = 0;
         int turn = 0, rejected = 0, idle = 0, watching = 0, movedTargets = 0;
         bool gaveUpBefore = false, askedAgain = false, anyActed = false;
         Region? watched = null;
+
+        void RecordSpend(double delta)
+        {
+            if (delta <= 0) return;
+            cost += delta;
+            Spending?.Record(delta);
+        }
 
         RunResult End(Ending ending, string message)
         {
@@ -130,6 +147,16 @@ public sealed class TaskRunner(IModel model, IDesktop desktop, IRunLog log, Limi
                     // As much again from here, so that the next question does not follow at once for another limit.
                     most = new Limits(turn + limits.Turns, cost + limits.Dollars, (int)clock.Elapsed.TotalMinutes + limits.Minutes);
                 }
+                else if (Spending is not null && DailyLimit > 0 && Spending.IsDailyLimitReached(DailyLimit, extraDaily))
+                {
+                    var dailyMsg = SpendingGuard.DailyLimitMessage(Spending.TodaySpend(), DailyLimit + extraDaily);
+                    clock.Stop();
+                    bool goOn = AskToGoOn is not null && await AskToGoOn(dailyMsg, ct);
+                    clock.Start();
+                    log.Write("daily_limit", new { turn, today = Spending.TodaySpend(), limit = DailyLimit + extraDaily, goOn });
+                    if (!goOn) return End(Ending.LimitReached, dailyMsg);
+                    extraDaily += DailyLimit;
+                }
 
                 using var interrupt = CancellationTokenSource.CreateLinkedTokenSource(ct);
                 _interrupt = interrupt;
@@ -146,16 +173,82 @@ public sealed class TaskRunner(IModel model, IDesktop desktop, IRunLog log, Limi
                 report(new Progress(Phase.Thinking, turn, cost));
                 int touches = Volatile.Read(ref _touches);
                 var view = await desktop.LookAsync(ct);
+                doneGate.Saw(view.Elements);
                 log.Picture(turn, view.Jpeg);
                 if (Memory is not null && programs.Add(view.Window))
                     foreach (var control in Memory.ControlsOf(view.Window)) history.Recall(control);
-                cost += review.Update(turn, goal, history, view);
+                RecordSpend(review.Update(turn, goal, history, view));
                 var used = effort.Next;
+
+                var streamedResults = new List<string>();
+                int streamedCount = 0;
+                bool streamedActed = false, streamedFailed = false, streamedUserActed = false, streamedHalfway = false, streamedClosed = false;
+                var streamChannel = StreamActions && !askedAgain && watched is null
+                    ? System.Threading.Channels.Channel.CreateUnbounded<AgentAction>()
+                    : null;
+                Task? streamWorker = null;
+                var pressedThisTurn = new List<ScreenElement>();
+                if (streamChannel is not null)
+                {
+                    streamWorker = Task.Run(async () =>
+                    {
+                        await foreach (var action in streamChannel.Reader.ReadAllAsync(ct))
+                        {
+                            if (streamedFailed || streamedUserActed || !_said.IsEmpty) break;
+                            bool usesInput = UsesInput(action);
+                            if (usesInput && Volatile.Read(ref _touches) != touches) { streamedUserActed = true; break; }
+                            if (usesInput && action.IsClick && desktop.TargetsChanged([action], view)) break;
+                            using var hands = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                            if (usesInput) _hands = hands;
+                            ActionResult res;
+                            try { res = await desktop.RunAsync(action, view, hands.Token); }
+                            catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+                            {
+                                streamedResults.Add($"{Describe(action)} -> stopped halfway, because the user used the mouse or keyboard");
+                                streamedUserActed = streamedHalfway = true;
+                                break;
+                            }
+                            finally { _hands = null; }
+                            streamedCount++;
+                            streamedResults.Add($"{Describe(action)} -> {(res.Ok ? "ok" : "FAILED: " + res.Detail)}");
+                            streamedActed |= res.Ok && action.Op != "pause";
+                            if (res.Ok && action.IsClick && action.Id is int cid && view.Elements.FirstOrDefault(e => e.Id == cid) is { } el)
+                                pressedThisTurn.Add(el);
+                            if (!res.Ok) { streamedFailed = true; break; }
+                        }
+                    }, ct);
+                }
+
+                bool CanStreamAction(AgentAction a) =>
+                    !streamedClosed && !a.Risky && a.Op is "click" or "double_click" or "move" or "scroll" or "type" or "key" or "pause";
+
+                Action<AgentAction>? onAction = streamChannel is null ? null : action =>
+                {
+                    // Stop streaming prefix as soon as a risky/dependent/drawing/closeup op appears so execution order stays exact.
+                    if (!CanStreamAction(action)) { streamedClosed = true; return; }
+                    streamChannel.Writer.TryWrite(action);
+                };
+
                 Reply<Plan> reply;
-                try { reply = await model.DecideAsync(goal, history.ToString(), view, used, OnStreamText, interrupt.Token); }
-                catch (OperationCanceledException) when (!ct.IsCancellationRequested) { continue; }
+                try
+                {
+                    reply = onAction is not null
+                        ? await model.DecideAsync(goal, history.ToString(), view, used, OnStreamText, onAction, interrupt.Token)
+                        : await model.DecideAsync(goal, history.ToString(), view, used, OnStreamText, interrupt.Token);
+                }
+                catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+                {
+                    streamChannel?.Writer.TryComplete();
+                    if (streamWorker is not null) { try { await streamWorker; } catch (OperationCanceledException) when (!ct.IsCancellationRequested) { } }
+                    continue;
+                }
+                finally
+                {
+                    streamChannel?.Writer.TryComplete();
+                }
+                if (streamWorker is not null) await streamWorker;
                 var plan = reply.Value;
-                cost += reply.Cost;
+                RecordSpend(reply.Cost);
                 Memory?.Learn(view.Window, plan.Controls ?? []);
                 if (Memory is not null && plan.Remember is { Count: > 0 })
                 {
@@ -166,7 +259,7 @@ public sealed class TaskRunner(IModel model, IDesktop desktop, IRunLog log, Limi
                 log.Write("turn", new { turn, effort = used, reply.Seconds, reply.OutputTokens, reply.Cost, reply.Provider, reply.Problems, view.Window, elements = view.Elements.Count, plan });
 
                 // The other side may have acted while the model was thinking; a step for the old position would be wrong.
-                if (!askedAgain && plan.Actions.Any(UsesInput))
+                if (streamedCount == 0 && !askedAgain && plan.Actions.Any(UsesInput))
                 {
                     bool otherSideActed = watched is not null && desktop.ChangedSinceLook(watched, view);
                     // On a screen that never rests, asking again would only lose the step and the time.
@@ -183,10 +276,12 @@ public sealed class TaskRunner(IModel model, IDesktop desktop, IRunLog log, Limi
                 // Only for the other side: a page that loads or has moving parts changes all the time.
                 watched = plan.WaitForReply ? plan.WaitRegion ?? watched : null;
 
-                var results = new List<string>();
-                bool acted = false, failed = false, userActed = false, halfway = false;
-                foreach (var action in plan.Actions)
+                var results = new List<string>(streamedResults);
+                bool acted = streamedActed, failed = streamedFailed, userActed = streamedUserActed, halfway = streamedHalfway;
+                bool requestedCloseUp = false;
+                for (int i = streamedCount; i < plan.Actions.Count && !failed && !userActed; i++)
                 {
+                    var action = plan.Actions[i];
                     ct.ThrowIfCancellationRequested();
                     if (!_said.IsEmpty) { results.Add("the rest was not done, because the user said something new"); break; }
                     bool usesInput = UsesInput(action);
@@ -204,9 +299,13 @@ public sealed class TaskRunner(IModel model, IDesktop desktop, IRunLog log, Limi
                     }
                     finally { _hands = null; }
                     results.Add($"{Describe(action)} -> {(result.Ok ? "ok" : "FAILED: " + result.Detail)}");
-                    acted |= result.Ok && action.Op != "pause"; // a pause moves nothing forward
+                    acted |= result.Ok && action.Op != "pause" && action.Op != "closeup"; // a pause or closeup moves nothing forward
+                    if (action.Op == "closeup" && result.Ok) requestedCloseUp = true;
+                    if (result.Ok && action.IsClick && action.Id is int cid && view.Elements.FirstOrDefault(e => e.Id == cid) is { } el)
+                        pressedThisTurn.Add(el);
                     if (!result.Ok) { failed = true; break; }
                 }
+                if (pressedThisTurn.Count > 0) doneGate.Pressed(pressedThisTurn);
 
                 if (userActed)
                 {
@@ -243,8 +342,8 @@ public sealed class TaskRunner(IModel model, IDesktop desktop, IRunLog log, Limi
                 log.Write("results", new { turn, results });
                 history.Add(plan, results);
                 bool sketched = plan.Actions.Any(a => a.Op == "sketch");
-                effort.Record(used, (acted && !failed && !noEffect) || changed, plan.NextIsHard || sketched, plan.WaitForChange || plan.WaitForReply || sketched || plan.Actions.Any(a => a.Op is "scroll" or "monitor"));
-                idle = acted || changed ? 0 : idle + 1;
+                effort.Record(used, (acted && !failed && !noEffect) || changed, plan.NextIsHard || sketched || requestedCloseUp, plan.WaitForChange || plan.WaitForReply || sketched || requestedCloseUp || plan.Actions.Any(a => a.Op is "scroll" or "monitor"));
+                idle = acted || changed || requestedCloseUp ? 0 : idle + 1;
                 watching = acted ? 0 : watching + 1;
 
                 if (acted) anyActed = true;
@@ -262,8 +361,15 @@ public sealed class TaskRunner(IModel model, IDesktop desktop, IRunLog log, Limi
                 {
                     report(new Progress(Phase.Checking, turn, cost));
                     var after = await desktop.LookAsync(ct);
+                    if (anyActed && doneGate.CheckLeftUnpressed(after.Elements) is { } leftUnpressed)
+                    {
+                        log.Write("done_gate", new { turn, hint = leftUnpressed });
+                        history.Hint(leftUnpressed);
+                        effort.ThinkNext();
+                        continue;
+                    }
                     var check = await model.VerifyAsync(goal, history.ToString(), plan.Message, after, turn <= ShortTask ? "low" : "medium", ct);
-                    cost += check.Cost;
+                    RecordSpend(check.Cost);
                     log.Write("check", new { turn, check.Value.Complete, check.Value.Missing, check.Cost, check.Seconds, check.OutputTokens });
                     if (!_said.IsEmpty) continue;
                     if (check.Value.Complete)
@@ -326,8 +432,8 @@ public sealed class TaskRunner(IModel model, IDesktop desktop, IRunLog log, Limi
         return text;
     }
 
-    /// <summary>True for steps that use the mouse, the keyboard or open something, not for drawings and pauses.</summary>
-    private static bool UsesInput(AgentAction a) => !Drawing.IsKind(a.Op) && a.Op is not ("clear" or "pause");
+    /// <summary>True for steps that use the mouse, the keyboard or open something, not for drawings, close-ups and pauses.</summary>
+    private static bool UsesInput(AgentAction a) => !Drawing.IsKind(a.Op) && a.Op is not ("clear" or "pause" or "closeup");
 
     /// <summary>The step with its purpose, so that the next screen shows whether the control did what was meant.</summary>
     private static string Describe(AgentAction a) => a.Why.Length > 0 ? $"{DescribeStep(a)} (to {a.Why})" : DescribeStep(a);
@@ -343,6 +449,7 @@ public sealed class TaskRunner(IModel model, IDesktop desktop, IRunLog log, Limi
         "scroll" => $"scroll {a.Amount} at {a.X:0},{a.Y:0}",
         "drag" => $"drag {a.X:0},{a.Y:0} to {a.X2:0},{a.Y2:0}",
         "sketch" => (a.X2 > a.X && a.Y2 > a.Y ? $"sketch in {a.X:0},{a.Y:0}..{a.X2:0},{a.Y2:0}" : "sketch") + (a.Amount > 0 ? $" (fill {a.Amount}px)" : ""),
+        "closeup" => a.Id is int cid ? $"close-up on element {cid}" : $"close-up at {a.X:0},{a.Y:0}",
         _ => a.Id is int id ? $"{a.Op} element {id}" : $"{a.Op} {a.X:0},{a.Y:0}"
     };
 }

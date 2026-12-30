@@ -30,6 +30,7 @@ public sealed class OpenRouterModel(HttpClient http, string apiKey, string model
         - To read, summarise, judge or compare something longer than one screen: write what you read on each screen into `found` in the same turn, with names, times and details, because you will not see that screen again. Then scroll once by at most 4 notches, so that nothing is skipped. Stop when you have covered what was asked, for example when the dates become older, or when scrolling shows nothing new. Set next_is_hard before the turn that writes the answer. Base the answer on everything under WHAT YOU READ: be specific, name what was said, and give a real opinion if the user asked for one. If you could not read a part, say so.
         - To play a musical instrument or rhythm game where each letter is a timed note and spaces are silent rests, use `type` with `amount` as the pace (about 300). Never set `amount` when typing words, sentences or a typing speed test: normal `type` without `amount` sends real spaces and types at full speed. In a typing speed test, always start strictly from the currently highlighted or underlined active word (ignore already-colored past red or green words); only clear the input box with ctrl+a and backspace if stray text is visibly inside it, type the remaining visible words in one `type` with a trailing space, and set `wait: "none"`.
         - In a game that is steered with held keys or a held mouse button, give `key` or `click` an `amount`: how long it stays down, in milliseconds. To select several things, give a click `text` with the key to hold, such as ctrl.
+        - If text, icons, or buttons are too small to read reliably, call `closeup` with `x, y` (and optional `x2, y2`) or an element `id`; the next screenshot will include a zoomed 2× crop alongside the full screen without changing global coordinates.
         - Drawing and painting (Paint, whiteboards, drawing apps): avoid thin 1px Pencil or Paint's Shape tools (Oval/Line/Curve leave selection boxes that recolour earlier shapes); pick a Brush (and thicker size on the left slider when filling areas) and use `sketch` with smooth SVG path commands (`M, L, H, V, Q, T, C, S, A, Z` — each `M` lifts the pen) inside the target canvas rectangle `x, y, x2, y2` (`0..100` coords, aspect-preserved and clipped). Never draw artwork with a handful of crude straight `drag` lines. Work like a painter across multiple turns (`status: "continue"`, `next_is_hard: true`): (1) Colour & fill layers first — pick bold, fitting palette colours and paint-fill closed shapes (`Z`) using `sketch` with `amount: 6` (or `5`–`8` for smooth solid brush fill with zero flood-fill leaks: e.g., dark background, headscarf/hair, clothing, warm face base); (2) Contours & facial features — switch to dark/contrasting ink (or thinner brush) and draw crisp curved outlines and real details (`sketch` without `amount`): clear eyes with irises/pupils and eyelids (not just bare eyebrow arcs), distinct nose, expressive lips, folds, and bright highlights (e.g., white/gold pearl glint); (3) Critique & polish — inspect the fresh screenshot critically, fix proportions or missing details, and only set `status: "finished"` when the painting looks genuinely colourful, recognizable, and complete.
         - If a step did not have the expected effect, try another way instead of repeating it.
         - Give clicks and drags on controls a short `why`. In the next turn compare it with the screen. When you learn what a control really does, above all when it did something else than you wanted, put it into `controls` at once: how it looks and where it is, and what it does. That list stays when your notes change. Look into it before you click. An icon without words may not be what you think. A panel without a close button usually closes with the control that opened it.
@@ -87,7 +88,7 @@ public sealed class OpenRouterModel(HttpClient http, string apiKey, string model
             "key":{"type":"string","description":"Short topic name, such as: user_name, project_folder, email_style."},
             "fact":{"type":"string","description":"One short sentence, or empty to forget."}},"required":["key","fact"]}},
           "actions":{"type":"array","items":{"type":"object","properties":{
-            "op":{"type":"string","enum":["click","double_click","right_click","middle_click","move","drag","sketch","scroll","type","key","open_url","monitor","pause","bubble","arrow","box","circle","clear"]},
+            "op":{"type":"string","enum":["click","double_click","right_click","middle_click","move","drag","sketch","scroll","type","key","open_url","monitor","pause","bubble","arrow","box","circle","clear","closeup"]},
             "id":{"type":"integer","description":"Element from the list, instead of x and y."},
             "x":{"type":"number"},"y":{"type":"number"},
             "x2":{"type":"number","description":"End of a drag or arrow, or the opposite corner of a box, circle, or sketch canvas region."},"y2":{"type":"number"},
@@ -124,7 +125,54 @@ public sealed class OpenRouterModel(HttpClient http, string apiKey, string model
         DecideAsync(goal, history, view, effort, null, ct);
 
     public Task<Reply<Plan>> DecideAsync(string goal, string history, ScreenView view, string effort, Action<string>? onText, CancellationToken ct) =>
-        AskAsync(PlanPrompt, $"TASK FROM THE USER:\n{goal}\n\n{history}\n{Describe(view)}", view, ActTool, effort, PlanReader.ReadPlan, ct, onText);
+        DecideAsync(goal, history, view, effort, onText, null, ct);
+
+    public Task<Reply<Plan>> DecideAsync(string goal, string history, ScreenView view, string effort, Action<string>? onText, Action<AgentAction>? onAction, CancellationToken ct) =>
+        AskAsync(PlanPrompt, $"TASK FROM THE USER:\n{goal}\n\n{history}\n{Describe(view)}", view, ActTool, effort, PlanReader.ReadPlan, ct, onText, onAction);
+
+    public async Task<(string Text, double Cost)> AskJsonAsync(string systemPrompt, string userPrompt, byte[]? imageJpeg, CancellationToken ct)
+    {
+        var userContent = new JsonArray { new JsonObject { ["type"] = "text", ["text"] = userPrompt } };
+        if (imageJpeg is { Length: > 0 })
+            userContent.Add(new JsonObject
+            {
+                ["type"] = "image_url",
+                ["image_url"] = new JsonObject { ["url"] = "data:image/jpeg;base64," + Convert.ToBase64String(imageJpeg) }
+            });
+        var body = new JsonObject
+        {
+            ["model"] = modelId,
+            ["max_tokens"] = 1200,
+            ["usage"] = new JsonObject { ["include"] = true },
+            ["messages"] = new JsonArray(
+                new JsonObject { ["role"] = "system", ["content"] = SystemContent(systemPrompt) },
+                new JsonObject { ["role"] = "user", ["content"] = userContent })
+        };
+        if (ProviderChoice(modelId) is { } provider) body["provider"] = provider;
+        using var request = new HttpRequestMessage(HttpMethod.Post, Endpoint);
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", apiKey);
+        request.Headers.TryAddWithoutValidation("X-Title", "Touchdown");
+        request.Content = new StringContent(body.ToJsonString(), Encoding.UTF8, "application/json");
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeout.CancelAfter(TimeSpan.FromSeconds(60));
+        using var response = await http.SendAsync(request, timeout.Token);
+        if (!response.IsSuccessStatusCode)
+        {
+            var err = await response.Content.ReadAsStringAsync(timeout.Token);
+            throw new ModelException($"OpenRouter {(int)response.StatusCode}: {err[..Math.Min(err.Length, 200)]}");
+        }
+        var json = await response.Content.ReadAsStringAsync(timeout.Token);
+        using var doc = JsonDocument.Parse(json);
+        var root = doc.RootElement;
+        double cost = 0;
+        if (root.TryGetProperty("usage", out var usage) && usage.ValueKind == JsonValueKind.Object &&
+            usage.TryGetProperty("cost", out var c) && c.ValueKind == JsonValueKind.Number)
+            cost = c.GetDouble();
+        var text = root.TryGetProperty("choices", out var choices) && choices.ValueKind == JsonValueKind.Array && choices.GetArrayLength() > 0 &&
+            choices[0].TryGetProperty("message", out var msg) && msg.TryGetProperty("content", out var content) && content.ValueKind == JsonValueKind.String
+            ? content.GetString()! : "";
+        return (text, cost);
+    }
 
     public Task<Reply<Verdict>> VerifyAsync(string goal, string history, string claim, ScreenView view, string effort, CancellationToken ct) =>
         AskAsync(CheckPrompt, $"TASK:\n{goal}\n\nCLAIM:\n{claim}\n\nRECORD:\n{history}\n{Describe(view)}", view, VerdictTool, effort, PlanReader.ReadVerdict, ct);
@@ -146,9 +194,12 @@ public sealed class OpenRouterModel(HttpClient http, string apiKey, string model
         ? new JsonArray(new JsonObject { ["type"] = "text", ["text"] = text, ["prompt_cache_breakpoint"] = new JsonObject { ["mode"] = "explicit" } })
         : JsonValue.Create(text);
 
-    // Google's copy of Muse Ember garbles field names ("idcause" for "id"), so clicks lose their place. Meta's own does not.
+    // Google's copy of Muse Ember garbles field names ("idcause" for "id"), so clicks lose their place.
+    // DeepSeek routes are constrained to zero-data-retention providers when available.
     private static JsonObject? ProviderChoice(string modelId) =>
-        modelId.StartsWith("meta/muse-ember", StringComparison.Ordinal) ? new JsonObject { ["ignore"] = new JsonArray("google-vertex") } : null;
+        modelId.StartsWith("meta/muse-ember", StringComparison.Ordinal) ? new JsonObject { ["ignore"] = new JsonArray("google-vertex") }
+        : modelId.StartsWith("deepseek/", StringComparison.Ordinal) ? new JsonObject { ["data_collection"] = "deny" }
+        : null;
 
     /// <summary>New OpenRouter accounts get about 20 requests a minute for some models. The next minute is waited for instead of ending the task.</summary>
     internal static TimeSpan LimitPause(HttpResponseMessage response, int attempt)
@@ -170,24 +221,26 @@ public sealed class OpenRouterModel(HttpClient http, string apiKey, string model
 
     private static string Describe(ScreenView view)
     {
-        var text = new StringBuilder($"SCREEN: {view.Width}x{view.Height}, front window: {view.Window}\n");
+        var window = PrivacyRedactor.Redact(view.Window);
+        var elements = PrivacyRedactor.RedactElements(view.Elements);
+        var text = new StringBuilder($"SCREEN: {view.Width}x{view.Height}, front window: {window}\n");
         if (view.Monitors.Length > 0)
             text.AppendLine($"MONITORS: {view.Monitors}");
-        if (view.Elements.Count > 0)
+        if (elements.Count > 0)
             text.AppendLine("ELEMENTS (id kind \"name\" x,y):");
-        foreach (var e in view.Elements)
+        foreach (var e in elements)
             text.AppendLine($"{e.Id} {e.Kind} \"{e.Name}\" {e.X},{e.Y}");
         return text.ToString();
     }
 
     private async Task<Reply<TAnswer>> AskAsync<TAnswer>(string system, string text, ScreenView view, JsonNode tool, string effort,
-        Func<JsonElement, TAnswer> read, CancellationToken ct, Action<string>? onText = null)
+        Func<JsonElement, TAnswer> read, CancellationToken ct, Action<string>? onText = null, Action<AgentAction>? onAction = null)
     {
         var clock = Stopwatch.StartNew();
         double cost = 0;
         string problem = "";
         var problems = new List<string>();
-        bool stream = onText is not null;
+        bool stream = onText is not null || onAction is not null;
         for (int attempt = 1; attempt <= 3; attempt++)
         {
             bool badAnswer = false;
@@ -195,6 +248,26 @@ public sealed class OpenRouterModel(HttpClient http, string apiKey, string model
             // If a step without thinking fails for any reason, it is asked again the normal way.
             bool quick = effort == EffortPolicy.Quick && attempt == 1;
             var thinking = effort == EffortPolicy.Quick ? "low" : effort;
+            var userContent = new JsonArray(
+                new JsonObject { ["type"] = "text", ["text"] = attempt == 1 ? text : text + "\nAnswer with the tool call only." },
+                new JsonObject
+                {
+                    ["type"] = "image_url",
+                    ["image_url"] = new JsonObject { ["url"] = "data:image/jpeg;base64," + Convert.ToBase64String(view.Jpeg) }
+                });
+            if (view.CloseUpJpeg is { Length: > 0 } closeUp && view.CloseUpRegion is { } cr)
+            {
+                userContent.Add(new JsonObject
+                {
+                    ["type"] = "text",
+                    ["text"] = $"CLOSE-UP (2x zoom of x={cr.X:0}..{cr.X + cr.Width:0}, y={cr.Y:0}..{cr.Y + cr.Height:0}; keep using full-screen coordinates):"
+                });
+                userContent.Add(new JsonObject
+                {
+                    ["type"] = "image_url",
+                    ["image_url"] = new JsonObject { ["url"] = "data:image/jpeg;base64," + Convert.ToBase64String(closeUp) }
+                });
+            }
             var body = new JsonObject
             {
                 ["model"] = modelId,
@@ -209,13 +282,7 @@ public sealed class OpenRouterModel(HttpClient http, string apiKey, string model
                     new JsonObject
                     {
                         ["role"] = "user",
-                        ["content"] = new JsonArray(
-                            new JsonObject { ["type"] = "text", ["text"] = attempt == 1 ? text : text + "\nAnswer with the tool call only." },
-                            new JsonObject
-                            {
-                                ["type"] = "image_url",
-                                ["image_url"] = new JsonObject { ["url"] = "data:image/jpeg;base64," + Convert.ToBase64String(view.Jpeg) }
-                            })
+                        ["content"] = userContent
                     })
             };
 
@@ -252,7 +319,7 @@ public sealed class OpenRouterModel(HttpClient http, string apiKey, string model
                 }
                 else if (stream)
                 {
-                    var (arguments, chunkCost, tokens, providerName, streamError) = await ReadStreamAsync(response, onText!, timeout.Token);
+                    var (arguments, chunkCost, tokens, providerName, streamError) = await ReadStreamAsync(response, onText, attempt == 1 ? onAction : null, timeout.Token);
                     cost += chunkCost;
                     answeredBy = providerName;
                     if (streamError.Length > 0)
@@ -262,7 +329,7 @@ public sealed class OpenRouterModel(HttpClient http, string apiKey, string model
                     else if (arguments is not null)
                     {
                         answer = arguments;
-                        using var parsed = JsonDocument.Parse(arguments);
+                        using var parsed = PlanReader.RepairAndParse(arguments);
                         return new Reply<TAnswer>(read(parsed.RootElement), cost, clock.Elapsed.TotalSeconds, tokens, answeredBy, string.Join(" | ", problems));
                     }
                     else
@@ -286,7 +353,7 @@ public sealed class OpenRouterModel(HttpClient http, string apiKey, string model
                     if (PlanReader.ToolArguments(root) is { } arguments)
                     {
                         answer = arguments;
-                        using var parsed = JsonDocument.Parse(arguments);
+                        using var parsed = PlanReader.RepairAndParse(arguments);
                         return new Reply<TAnswer>(read(parsed.RootElement), cost, clock.Elapsed.TotalSeconds, tokens, answeredBy, string.Join(" | ", problems));
                     }
                     problem = T("Model geçerli bir adım göndermedi.", "The model did not send a valid step.");
@@ -310,12 +377,13 @@ public sealed class OpenRouterModel(HttpClient http, string apiKey, string model
     }
 
     private static async Task<(string? Arguments, double Cost, int Tokens, string Provider, string Error)> ReadStreamAsync(
-        HttpResponseMessage response, Action<string> onText, CancellationToken ct)
+        HttpResponseMessage response, Action<string>? onText, Action<AgentAction>? onAction, CancellationToken ct)
     {
         using var body = await response.Content.ReadAsStreamAsync(ct);
         using var reader = new StreamReader(body);
         var toolArgs = new StringBuilder();
         var contentText = new StringBuilder();
+        var scanner = onAction is not null ? new StreamingActionScanner() : null;
         double cost = 0;
         int tokens = 0;
         string provider = "", lastStreamed = "";
@@ -351,6 +419,7 @@ public sealed class OpenRouterModel(HttpClient http, string apiKey, string model
                 fn.TryGetProperty("arguments", out var arg) && arg.ValueKind == JsonValueKind.String && arg.GetString() is { Length: > 0 } piece)
             {
                 toolArgs.Append(piece);
+                scanner?.Feed(piece, onAction!);
                 grew = true;
             }
             if (delta.TryGetProperty("content", out var content) && content.ValueKind == JsonValueKind.String && content.GetString() is { Length: > 0 } textPiece)
@@ -358,7 +427,7 @@ public sealed class OpenRouterModel(HttpClient http, string apiKey, string model
                 contentText.Append(textPiece);
                 grew = true;
             }
-            if (!grew) continue;
+            if (!grew || onText is null) continue;
             var partial = PlanReader.PartialMessage(toolArgs.Length > 0 ? toolArgs.ToString() : contentText.ToString());
             if (partial.Length > lastStreamed.Length)
             {

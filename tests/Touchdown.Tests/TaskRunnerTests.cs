@@ -1094,6 +1094,120 @@ public class TaskRunnerTests
         Assert.That(Touchdown.UI.TrayIcon.FitTooltip("Touchdown v0.11.35"), Is.EqualTo("Touchdown v0.11.35"));
     }
 
+    private sealed class IntegrationFakeDesktop : IDesktop
+    {
+        public Func<int, ScreenView> Look { get; init; } = _ => new ScreenView([], 100, 100, "App", []);
+        public List<AgentAction> Executed { get; } = [];
+        private int _looks;
+        public Task<ScreenView> LookAsync(CancellationToken ct) => Task.FromResult(Look(++_looks));
+        public Task<ActionResult> RunAsync(AgentAction action, ScreenView view, CancellationToken ct) { Executed.Add(action); return Task.FromResult(new ActionResult(true, "")); }
+        public Task<bool> WaitForChangeAsync(Region? region, ScreenView view, bool afterActions, bool forReply, TimeSpan limit, CancellationToken ct) => Task.FromResult(false);
+        public bool ChangedSinceLook(Region region, ScreenView view) => false;
+        public bool TargetsChanged(IReadOnlyList<AgentAction> actions, ScreenView view) => false;
+        public Task SettleAsync(CancellationToken ct) => Task.CompletedTask;
+    }
+
+    private sealed class IntegrationFakeModel : IModel
+    {
+        public Queue<Plan> Plans { get; } = new();
+        public Action<Action<AgentAction>?>? OnStream { get; init; }
+        public List<string> Efforts { get; } = [];
+        public int VerifyCalls { get; private set; }
+        public Task<Reply<Plan>> DecideAsync(string goal, string history, ScreenView view, string effort, CancellationToken ct) =>
+            DecideAsync(goal, history, view, effort, null, null, ct);
+        public Task<Reply<Plan>> DecideAsync(string goal, string history, ScreenView view, string effort, Action<string>? onText, Action<AgentAction>? onAction, CancellationToken ct)
+        {
+            Efforts.Add(effort);
+            OnStream?.Invoke(onAction);
+            return Task.FromResult(new Reply<Plan>(Plans.Dequeue(), 0.01, 0.1, 10));
+        }
+        public Task<Reply<Verdict>> VerifyAsync(string goal, string history, string claim, ScreenView view, string effort, CancellationToken ct)
+        {
+            VerifyCalls++;
+            return Task.FromResult(new Reply<Verdict>(new Verdict(true, ""), 0.01, 0.1, 5));
+        }
+        public Task<Reply<Strategy>> ReviewAsync(string goal, string history, ScreenView view, CancellationToken ct) =>
+            Task.FromResult(new Reply<Strategy>(new Strategy("ok", []), 0.0, 0.1, 5));
+    }
+
+    private sealed class NullRunLog : IRunLog
+    {
+        public void Write(string kind, object data) { }
+        public void Picture(int turn, byte[] jpeg) { }
+    }
+
+    [Test]
+    public async Task DoneGate_BouncesOnce_OnNewlyAppearedCommitButton()
+    {
+        var baseView = new ScreenView([], 100, 100, "App", [new ScreenElement(1, "Button", "Open", 10, 10)]);
+        var confirmView = new ScreenView([], 100, 100, "App", [
+            new ScreenElement(1, "Button", "Open", 10, 10),
+            new ScreenElement(2, "Button", "Confirm transfer", 50, 50)
+        ]);
+        var desktop = new IntegrationFakeDesktop { Look = n => n == 1 ? baseView : confirmView };
+        var model = new IntegrationFakeModel();
+        model.Plans.Enqueue(new Plan("clicked", "", [new AgentAction("click", Id: 1)], false, 15, null, "finished", "Done", false));
+        model.Plans.Enqueue(new Plan("confirmed", "", [new AgentAction("click", Id: 2)], false, 15, null, "finished", "Done", false));
+        var runner = new TaskRunner(model, desktop, new NullRunLog(), new Limits(), _ => { });
+        var result = await runner.RunAsync("Send transfer", CancellationToken.None);
+        Assert.That(result.Ending, Is.EqualTo(Ending.Finished));
+        Assert.That(model.VerifyCalls, Is.EqualTo(1));
+        Assert.That(desktop.Executed.Select(a => a.Id), Is.EqualTo(new int?[] { 1, 2 }));
+    }
+
+    [Test]
+    public async Task SpendingGuard_DailyLimit_TriggersAskToGoOnAndStopsOnRefusal()
+    {
+        var file = Path.Combine(Path.GetTempPath(), "touchdown-spend-int-" + Guid.NewGuid().ToString("N") + ".json");
+        try
+        {
+            var spending = new SpendingGuard(file);
+            spending.Record(5.0);
+            var asked = false;
+            var model = new IntegrationFakeModel();
+            var runner = new TaskRunner(model, new IntegrationFakeDesktop(), new NullRunLog(), new Limits(Dollars: 1.0), _ => { })
+            {
+                Spending = spending,
+                DailyLimit = 5.0,
+                AskToGoOn = (_, _) => { asked = true; return Task.FromResult(false); }
+            };
+            var result = await runner.RunAsync("Do work", CancellationToken.None);
+            Assert.That(asked, Is.True);
+            Assert.That(result.Ending, Is.EqualTo(Ending.LimitReached));
+        }
+        finally { if (File.Exists(file)) File.Delete(file); }
+    }
+
+    [Test]
+    public async Task CloseUpAction_IsNotInput_AndTriggersThinkNext()
+    {
+        var model = new IntegrationFakeModel();
+        model.Plans.Enqueue(new Plan("zoom", "", [new AgentAction("closeup", X: 50, Y: 50)], false, 15, null, "continue", "", false));
+        model.Plans.Enqueue(new Plan("done", "", [], false, 15, null, "reply", "Read it", false));
+        var desktop = new IntegrationFakeDesktop();
+        var runner = new TaskRunner(model, desktop, new NullRunLog(), new Limits(), _ => { }) { QuickSteps = true };
+        var result = await runner.RunAsync("Read small text", CancellationToken.None);
+        Assert.That(result.Ending, Is.EqualTo(Ending.Replied));
+        Assert.That(model.Efforts, Is.EqualTo(new[] { "low", "medium" }));
+        Assert.That(desktop.Executed.Select(a => a.Op), Is.EqualTo(new[] { "closeup" }));
+    }
+
+    [Test]
+    public async Task StreamActions_ExecutesStreamedPrefixOnceWithoutDoubling()
+    {
+        var first = new AgentAction("click", X: 10, Y: 10);
+        var second = new AgentAction("click", X: 20, Y: 20);
+        var model = new IntegrationFakeModel { OnStream = cb => cb?.Invoke(first) };
+        model.Plans.Enqueue(new Plan("two clicks", "", [first, second], false, 15, null, "finished", "Done", false));
+        var desktop = new IntegrationFakeDesktop();
+        var runner = new TaskRunner(model, desktop, new NullRunLog(), new Limits(), _ => { }) { StreamActions = true };
+        var result = await runner.RunAsync("Click both", CancellationToken.None);
+        Assert.That(result.Ending, Is.EqualTo(Ending.Finished));
+        Assert.That(desktop.Executed, Has.Count.EqualTo(2));
+        Assert.That(desktop.Executed[0].X, Is.EqualTo(10));
+        Assert.That(desktop.Executed[1].X, Is.EqualTo(20));
+    }
+
     /// <summary>Moves the real mouse a little and back, so it runs only when asked for by name.</summary>
     [Test, Explicit]
     public async Task TheAgentsOwnMouse_IsNotTheUser()

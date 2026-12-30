@@ -4,10 +4,12 @@ namespace Touchdown;
 
 /// <summary>Choices kept between starts. The key is not here; see <see cref="KeyStore"/>.</summary>
 public sealed record AppSettings(string Model = "anthropic/claude-haiku-5.5", double Budget = 0.50, bool KeepPictures = false, string Shortcut = AppSettings.OwnShortcut, string? Language = null, string? Speech = null, bool QuickSteps = true,
-    ActionSpeed Speed = ActionSpeed.Balanced, string Instructions = "", bool Memory = true, bool PauseOnTouch = false, string Monitor = AppSettings.ActiveMonitor, bool SetupDone = false, bool FastCapture = false)
+    ActionSpeed Speed = ActionSpeed.Balanced, string Instructions = "", bool Memory = true, bool PauseOnTouch = false, string Monitor = AppSettings.ActiveMonitor, bool SetupDone = false, bool FastCapture = false,
+    string Provider = AppSettings.OpenRouterProvider, double DailyBudget = SpendingGuard.DefaultDailyLimitUsd, bool PrivacyShield = true, bool BorrowPointer = true, bool StreamActions = true)
 {
     public const string OwnShortcut = "Ctrl+Alt+Space", SkydiveShortcut = "Ctrl+Shift+Space";
     public const string ActiveMonitor = "active", PrimaryMonitor = "primary";
+    public const string OpenRouterProvider = "openrouter", ChatGptProvider = "chatgpt";
 
     private static string File => Path.Combine(KeyStore.Folder, "settings.json");
 

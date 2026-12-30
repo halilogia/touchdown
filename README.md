@@ -30,7 +30,12 @@ Agents tend to stop halfway through long tasks and call them done. Touchdown is 
 - **Waiting is free.** While a page loads or an opponent thinks, the program watches the screen itself without asking the model.
 - **No steps for an old screen.** If the other side acted while the model was thinking, the outdated step is dropped and decided again.
 - **Own cursor, optional mouse pause.** Touchdown shows its own amber cursor while working and returns your mouse cursor where you left it after clicks, drags and scrolls. Moving the mouse or pressing keys does not pause a running task by default; you can turn pause-on-touch on in Settings → General. Stop or Esc twice ends the running task without closing the session.
-- **A fixed limit.** At your dollar limit, 300 steps or 60 minutes every task pauses and asks whether to go on for the same amount. The dollar limit is checked before each step, so it can be exceeded slightly.
+- **A fixed limit.** At your dollar limit, daily spending limit (`spend.json`), 300 steps or 60 minutes every task pauses and asks whether to go on for the same amount.
+- **Faster & sharper execution.** Uses native COM UI Automation (`IUIAutomation2` / `CUIAutomation8`) instead of slow managed UIA, executes safe streamed actions as they arrive, repairs minor tool-call JSON slips, supports 2× `closeup` crops for tiny targets, and checks newly appeared confirmation buttons via `DoneGate`.
+- **Local privacy shield.** Masks API keys, JWTs, PEM blocks, SSNs, Luhn-valid card numbers, and password fields locally before sending data, and replaces password-manager or banking windows with a blank placeholder image.
+- **Borrowed pointer & background web tasks.** Returns your mouse cursor where you left it when you haven't moved it. Prefix a task with `in the background ` to run it inside an isolated corner WebView2 browser without touching your mouse or foreground window.
+- **Background window watcher.** Prefix a task with `watch: ` (or use the menu) to monitor an open window with zero-cost pixel-diff checks and get notified when the condition is met.
+- **OpenRouter or ChatGPT Plus/Pro.** Use your OpenRouter key (with zero-data-retention routing for DeepSeek models) or sign in with your ChatGPT Plus/Pro plan via PKCE OAuth in Settings → Model.
 
 In one real run it took over a chess game against Stockfish level 1 on Lichess and won it by checkmate: 24 steps, 3 min 53 s, $0.031 with Claude Haiku 5.5. The play itself was weak; that run is where the outdated-step problem was found.
 
@@ -97,7 +102,7 @@ flowchart LR
     F -- proven --> G[Done]
 ```
 
-The code is small on purpose. `TaskRunner` holds the flow, `SafetyRules` the approvals, `ScreenWatch` the waiting, `OpenRouterModel` the prompts, `Speech/` the microphone and `UI/` the bar.
+The code is small on purpose. `TaskRunner` holds the flow, `SafetyRules` the approvals, `ScreenWatch` the waiting, `OpenRouterModel` the prompts, `ChatGPT/` optional ChatGPT plan auth, `Errands/` isolated WebView2 tasks, `Watching/` background window watching, `Speech/` the microphone and `UI/` the bar. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for MIT credits to `kenveroworks/benson` and speech model attributions.
 
 ```powershell
 dotnet test

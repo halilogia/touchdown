@@ -1,7 +1,7 @@
 <Window x:Class="Touchdown.UI.SettingsWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Icon="/Touchdown;component/touchdown.ico" Width="680" Height="605" WindowStyle="None" ResizeMode="NoResize"
+        Icon="/Touchdown;component/touchdown.ico" Width="680" Height="660" WindowStyle="None" ResizeMode="NoResize"
         AllowsTransparency="True" Background="Transparent" Topmost="True" ShowInTaskbar="False"
         FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="14" Foreground="#F3F1EC" TextOptions.TextFormattingMode="Display">
     <Window.Resources>
@@ -48,6 +48,7 @@
                         <TextBlock x:Name="MonitorLabel" Margin="0,14,0,8"/>
                         <WrapPanel x:Name="MonitorChoices"/>
                         <CheckBox x:Name="PauseOnTouchBox" Margin="0,12,0,0"/>
+                        <CheckBox x:Name="BorrowPointerBox" Margin="0,8,0,0"/>
                     </StackPanel>
 
                     <StackPanel x:Name="PersonalPanel" Visibility="Collapsed">
@@ -60,18 +61,39 @@
                     </StackPanel>
 
                     <StackPanel x:Name="ModelPanel" Visibility="Collapsed">
-                        <TextBlock x:Name="KeyLabel" TextWrapping="Wrap"/>
-                        <PasswordBox x:Name="KeyBox" Style="{StaticResource Input}" CaretBrush="{StaticResource Amber}" Margin="0,6,0,14"/>
-                        <TextBlock Text="Model" Margin="0,0,0,6"/>
-                        <UniformGrid x:Name="Cards" Columns="2" Margin="-4,0,-4,2"/>
-                        <TextBlock x:Name="ModelLabel" Foreground="{StaticResource Quiet}" FontSize="12"/>
-                        <TextBox x:Name="ModelBox" Style="{StaticResource Input}" CaretBrush="{StaticResource Amber}" Margin="0,4,0,12" TextChanged="OnModelTyped"/>
-                        <DockPanel>
-                            <TextBox x:Name="BudgetBox" DockPanel.Dock="Right" Style="{StaticResource Input}" CaretBrush="{StaticResource Amber}" Width="90" Margin="0"/>
-                            <TextBlock x:Name="BudgetLabel" VerticalAlignment="Center"/>
-                        </DockPanel>
-                        <CheckBox x:Name="QuickBox" Margin="0,12,0,0"/>
-                        <CheckBox x:Name="FastCaptureBox" Margin="0,10,0,0"/>
+                        <TextBlock x:Name="ProviderLabel" Margin="0,0,0,6"/>
+                        <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
+                            <RadioButton x:Name="OpenRouterChoice" GroupName="Provider" Style="{StaticResource Pill}" Content="OpenRouter" Checked="OnProviderChanged"/>
+                            <RadioButton x:Name="ChatGptChoice" GroupName="Provider" Style="{StaticResource Pill}" Content="ChatGPT Plus/Pro" Checked="OnProviderChanged"/>
+                        </StackPanel>
+                        <StackPanel x:Name="OpenRouterFields">
+                            <TextBlock x:Name="KeyLabel" TextWrapping="Wrap"/>
+                            <PasswordBox x:Name="KeyBox" Style="{StaticResource Input}" CaretBrush="{StaticResource Amber}" Margin="0,6,0,10"/>
+                            <TextBlock Text="Model" Margin="0,0,0,6"/>
+                            <UniformGrid x:Name="Cards" Columns="2" Margin="-4,0,-4,2"/>
+                            <TextBlock x:Name="ModelLabel" Foreground="{StaticResource Quiet}" FontSize="12"/>
+                            <TextBox x:Name="ModelBox" Style="{StaticResource Input}" CaretBrush="{StaticResource Amber}" Margin="0,4,0,10" TextChanged="OnModelTyped"/>
+                            <CheckBox x:Name="QuickBox" Margin="0,0,0,8"/>
+                        </StackPanel>
+                        <StackPanel x:Name="ChatGptFields" Visibility="Collapsed" Margin="0,0,0,12">
+                            <TextBlock x:Name="ChatGptStatusText" Foreground="{StaticResource Quiet}" FontSize="13" TextWrapping="Wrap" Margin="0,0,0,10"/>
+                            <StackPanel Orientation="Horizontal">
+                                <Button x:Name="ChatGptSignInButton" Style="{StaticResource Main}" Margin="0,0,8,0" Click="OnChatGptSignIn"/>
+                                <Button x:Name="ChatGptSignOutButton" Click="OnChatGptSignOut"/>
+                            </StackPanel>
+                        </StackPanel>
+                        <UniformGrid Columns="2" Margin="0,2,0,8">
+                            <DockPanel Margin="0,0,8,0">
+                                <TextBox x:Name="BudgetBox" DockPanel.Dock="Right" Style="{StaticResource Input}" CaretBrush="{StaticResource Amber}" Width="74" Margin="0"/>
+                                <TextBlock x:Name="BudgetLabel" VerticalAlignment="Center" FontSize="12.5" TextWrapping="Wrap" Margin="0,0,6,0"/>
+                            </DockPanel>
+                            <DockPanel Margin="8,0,0,0">
+                                <TextBox x:Name="DailyBudgetBox" DockPanel.Dock="Right" Style="{StaticResource Input}" CaretBrush="{StaticResource Amber}" Width="74" Margin="0"/>
+                                <TextBlock x:Name="DailyBudgetLabel" VerticalAlignment="Center" FontSize="12.5" TextWrapping="Wrap" Margin="0,0,6,0"/>
+                            </DockPanel>
+                        </UniformGrid>
+                        <CheckBox x:Name="StreamActionsBox" Margin="0,6,0,0"/>
+                        <CheckBox x:Name="FastCaptureBox" Margin="0,8,0,0"/>
                     </StackPanel>
 
                     <StackPanel x:Name="SpeechPanel" Visibility="Collapsed">
@@ -84,7 +106,8 @@
                     </StackPanel>
 
                     <StackPanel x:Name="PrivacyPanel" Visibility="Collapsed">
-                        <TextBlock x:Name="PrivacyText" TextWrapping="Wrap" LineHeight="21" Margin="0,0,0,20"/>
+                        <TextBlock x:Name="PrivacyText" TextWrapping="Wrap" LineHeight="21" Margin="0,0,0,18"/>
+                        <CheckBox x:Name="PrivacyShieldBox" Margin="0,0,0,12"/>
                         <CheckBox x:Name="PicturesBox"/>
                     </StackPanel>
                 </Grid>

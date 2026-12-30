@@ -18,7 +18,7 @@ public interface IUserSurface
 }
 
 /// <summary>The screen of this PC: looks, waits and acts on it across single or multiple monitors.</summary>
-public sealed class WindowsDesktop(IUserSurface user, ActionSpeed speed = ActionSpeed.Balanced, string monitor = AppSettings.ActiveMonitor, bool fastCapture = false) : IDesktop, IDisposable
+public sealed class WindowsDesktop(IUserSurface user, ActionSpeed speed = ActionSpeed.Balanced, string monitor = AppSettings.ActiveMonitor, bool fastCapture = false, bool privacyShield = true, bool borrowPointer = true) : IDesktop, IDisposable
 {
     internal const int DefaultPictureWidth = 1280, FastPictureWidth = 1024;
     internal const long DefaultJpegQuality = 85L, FastJpegQuality = 75L;
@@ -31,8 +31,12 @@ public sealed class WindowsDesktop(IUserSurface user, ActionSpeed speed = Action
     private Bitmap? _seen;
     private byte[]? _seenGrey;
     private ScreenView? _drawnOn;
+    private Region? _pendingCloseUp;
     private Rectangle _bounds = System.Windows.Forms.Screen.PrimaryScreen!.Bounds;
     private int? _monitorOverride;
+    private readonly BorrowedPointer _borrowedPointer = new(
+        () => Native.GetCursorPos(out var p) ? (p.X, p.Y) : (0, 0),
+        (x, y) => Native.SetCursorPos(x, y));
 
     internal static (int Width, long JpegQuality, InterpolationMode Interpolation, int ElementTimeoutMs) CaptureProfile(bool fastCapture) =>
         fastCapture
@@ -67,18 +71,42 @@ public sealed class WindowsDesktop(IUserSurface user, ActionSpeed speed = Action
         var profile = CaptureProfile(fastCapture);
         double scale = Math.Min(1.0, (double)profile.Width / _bounds.Width);
         int width = (int)(_bounds.Width * scale), height = (int)(_bounds.Height * scale);
+        var title = Native.WindowTitle(window);
+        var processName = Native.ProcessName(window);
+        if (privacyShield && PrivacyShield.IsProtectedWindow(processName, title))
+        {
+            _seen?.Dispose();
+            _seen = null;
+            _seenGrey = null;
+            _pendingCloseUp = null;
+            var redacted = PrivacyShield.CreateRedactedPlaceholderJpeg(width, height, $"{title} ({processName})");
+            return new ScreenView(redacted, width, height, $"[PROTECTED] ({processName})", [], Monitors.Describe(all, current));
+        }
         var elements = ElementReader.ReadAsync(window, width, height, scale, ct, _bounds.X, _bounds.Y, profile.ElementTimeoutMs);
+        var passwordRectsTask = privacyShield ? ElementReader.PasswordRectsAsync(window, ct) : Task.FromResult<IReadOnlyList<Rectangle>>([]);
         _seen?.Dispose();
         _seenGrey = null;
         _seen = Capture(_bounds);
+        var passwordRects = await passwordRectsTask;
+        if (privacyShield && passwordRects.Count > 0)
+            PrivacyShield.MaskRectangles(_seen, passwordRects, _bounds.Location);
         var picture = Picture(_seen, width, height, profile.JpegQuality, profile.Interpolation);
-        return new ScreenView(picture, width, height, $"{Native.WindowTitle(window)} ({Native.ProcessName(window)})", await elements, Monitors.Describe(all, current));
+        byte[]? closeUpJpeg = null;
+        Region? closeUpRegion = null;
+        if (_pendingCloseUp is { } requested)
+        {
+            _pendingCloseUp = null;
+            if (CloseUp.Crop(_seen, _bounds, requested, width, height) is { } crop)
+                (closeUpJpeg, closeUpRegion) = crop;
+        }
+        return new ScreenView(picture, width, height, $"{title} ({processName})", await elements, Monitors.Describe(all, current), closeUpJpeg, closeUpRegion);
     }
 
-    public Task SettleAsync(CancellationToken ct)
+    public async Task SettleAsync(CancellationToken ct)
     {
         var (limit, rest, intervalMs) = SettleTimings(speed, fastCapture);
-        return ScreenWatch.WaitAsync(() => Grey(_bounds), limit, rest, ct, intervalMs: intervalMs, seen: Seen(_bounds));
+        await ScreenWatch.WaitAsync(() => Grey(_bounds), limit, rest, ct, intervalMs: intervalMs, seen: Seen(_bounds));
+        if (borrowPointer) _borrowedPointer.ScreenIsAtRest();
     }
 
     public Task<bool> WaitForChangeAsync(Region? region, ScreenView view, bool afterActions, bool forReply, TimeSpan limit, CancellationToken ct)
@@ -129,6 +157,22 @@ public sealed class WindowsDesktop(IUserSurface user, ActionSpeed speed = Action
     {
         if (Drawing.IsKind(action.Op)) return Draw(action, view);
         if (action.Op == "clear") { user.ClearDrawings(); return new(true, ""); }
+        if (action.Op == "closeup")
+        {
+            double cx = action.X, cy = action.Y;
+            if (action.Id is int cid)
+            {
+                var el = view.Elements.FirstOrDefault(e => e.Id == cid);
+                if (el is null) return new(false, $"there is no element {cid} in the current list");
+                (cx, cy) = (el.X, el.Y);
+            }
+            if (cx < 0 || cy < 0 || cx >= view.Width || cy >= view.Height)
+                return new(false, "the close-up point is outside the screenshot");
+            double cw = action.X2 > cx ? action.X2 - cx : 0;
+            double ch = action.Y2 > cy ? action.Y2 - cy : 0;
+            _pendingCloseUp = new Region(cx, cy, cw, ch);
+            return new(true, "close-up will appear on next screen");
+        }
         if (action.Op == "monitor")
         {
             var all = Monitors.All();
@@ -274,6 +318,8 @@ public sealed class WindowsDesktop(IUserSurface user, ActionSpeed speed = Action
         }
 
         using var aside = user.StepAside();
+        if (borrowPointer) _borrowedPointer.Take();
+        int leaveX = px, leaveY = py;
         switch (action.Op)
         {
             case "click" or "double_click" or "right_click" or "middle_click":
@@ -283,10 +329,13 @@ public sealed class WindowsDesktop(IUserSurface user, ActionSpeed speed = Action
             case "scroll": await InputSender.ScrollAsync(px, py, action.Amount, ct, user.MovePointer); break;
             case "drag":
                 if (action.X2 < 0 || action.Y2 < 0 || action.X2 >= view.Width || action.Y2 >= view.Height) return new(false, "the drag ends outside the screenshot");
-                await InputSender.HoldAsync(held, () => InputSender.DragAsync(px, py, _bounds.X + (int)(action.X2 * back), _bounds.Y + (int)(action.Y2 * back), _pace, ct, user.MovePointer, user.PointAt));
+                leaveX = _bounds.X + (int)(action.X2 * back);
+                leaveY = _bounds.Y + (int)(action.Y2 * back);
+                await InputSender.HoldAsync(held, () => InputSender.DragAsync(px, py, leaveX, leaveY, _pace, ct, user.MovePointer, user.PointAt));
                 break;
             default: return new(false, $"unknown op {action.Op}");
         }
+        if (borrowPointer) _borrowedPointer.Leave(leaveX, leaveY, stays: action.Op == "move");
         await Task.Delay(_pace.Of(120), ct);
         return new(true, "");
     }
@@ -350,6 +399,7 @@ public sealed class WindowsDesktop(IUserSurface user, ActionSpeed speed = Action
 
     public void Dispose()
     {
+        if (borrowPointer) _borrowedPointer.ScreenIsAtRest();
         _seen?.Dispose();
         _seen = null;
         _seenGrey = null;

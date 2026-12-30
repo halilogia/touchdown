@@ -83,7 +83,7 @@ public static class ErrandRules
         if (canonicalHost.Length == 0)
             return T("Geçerli bir alan adı bulunamadı.", "No valid host was found.");
 
-        if (IsBlockedHost(canonicalHost))
+        if (PrivacyShield.IsProtectedHost(canonicalHost) || IsBlockedHost(canonicalHost))
             return T($"{canonicalHost} arka plan görevleri için engellendi.", $"{canonicalHost} is blocked for background tasks.");
 
         return null;

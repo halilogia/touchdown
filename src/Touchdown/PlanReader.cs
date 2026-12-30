@@ -25,15 +25,20 @@ public static class PlanReader
         return null;
     }
 
+    public static JsonDocument RepairAndParse(string raw) =>
+        JsonDocument.Parse(ToolCallRepair.Repair(raw));
+
+    public static AgentAction ReadAction(JsonElement a) => new(
+        Text(a, "op"), Number(a, "x"), Number(a, "y"), Number(a, "x2"), Number(a, "y2"),
+        TryInt(a, "id"),
+        Text(a, "text"), (int)Number(a, "amount"), Flag(a, "risky"), Text(a, "why"), Text(a, "color"));
+
     public static Plan ReadPlan(JsonElement e)
     {
         var actions = new List<AgentAction>();
         if (e.TryGetProperty("actions", out var list) && list.ValueKind == JsonValueKind.Array)
             foreach (var a in list.EnumerateArray())
-                actions.Add(new AgentAction(
-                    Text(a, "op"), Number(a, "x"), Number(a, "y"), Number(a, "x2"), Number(a, "y2"),
-                    TryInt(a, "id"),
-                    Text(a, "text"), (int)Number(a, "amount"), Flag(a, "risky"), Text(a, "why"), Text(a, "color")));
+                actions.Add(ReadAction(a));
         if (list.ValueKind == JsonValueKind.Array && list.EnumerateArray().Any(LacksTarget))
             throw new FormatException("a step does not say where");
         ScrollWhereThePointerWasPut(actions);
@@ -158,7 +163,7 @@ public static class PlanReader
     /// <summary>A click without a place must never become a click in the corner of the screen.</summary>
     private static bool LacksTarget(JsonElement a) => Text(a, "op") switch
     {
-        "click" or "double_click" or "right_click" or "middle_click" or "move" or "drag" => !IsNumber(a, "id") && !(IsNumber(a, "x") && IsNumber(a, "y")),
+        "click" or "double_click" or "right_click" or "middle_click" or "move" or "drag" or "closeup" => !IsNumber(a, "id") && !(IsNumber(a, "x") && IsNumber(a, "y")),
         "scroll" or "monitor" => !IsNumber(a, "amount"),
         "sketch" => string.IsNullOrWhiteSpace(Text(a, "text")),
         _ => false

@@ -37,7 +37,7 @@ public sealed record Reply<T>(T Value, double Cost, double Seconds, int OutputTo
 
 public sealed record ScreenElement(int Id, string Kind, string Name, int X, int Y);
 
-public sealed record ScreenView(byte[] Jpeg, int Width, int Height, string Window, IReadOnlyList<ScreenElement> Elements, string Monitors = "");
+public sealed record ScreenView(byte[] Jpeg, int Width, int Height, string Window, IReadOnlyList<ScreenElement> Elements, string Monitors = "", byte[]? CloseUpJpeg = null, Region? CloseUpRegion = null);
 
 public sealed record ActionResult(bool Ok, string Detail);
 
@@ -51,6 +51,8 @@ public interface IModel
     Task<Reply<Plan>> DecideAsync(string goal, string history, ScreenView view, string effort, CancellationToken ct);
     Task<Reply<Plan>> DecideAsync(string goal, string history, ScreenView view, string effort, Action<string>? onText, CancellationToken ct) =>
         DecideAsync(goal, history, view, effort, ct);
+    Task<Reply<Plan>> DecideAsync(string goal, string history, ScreenView view, string effort, Action<string>? onText, Action<AgentAction>? onAction, CancellationToken ct) =>
+        DecideAsync(goal, history, view, effort, onText, ct);
     Task<Reply<Verdict>> VerifyAsync(string goal, string history, string claim, ScreenView view, string effort, CancellationToken ct);
     /// <summary>Looks at the work so far from a distance and returns the strategy to go on with.</summary>
     Task<Reply<Strategy>> ReviewAsync(string goal, string history, ScreenView view, CancellationToken ct);
