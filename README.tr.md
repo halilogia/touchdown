@@ -94,6 +94,9 @@ Türkçe: **Powered by mihu** ([turkish-stt-66m-v2](https://huggingface.co/mihua
 | `v0.11.69` `cascade` (cetvel + çapa) | 1280 px | 41/50 (%82.0) | 23/25 (%92.0) | 18/25 (%72.0) | 7.90 s | 2.12 | %98.0 | **0** | $0.1017 |
 | **`v0.11.69` `standard` (yeni varsayılan)** | **1568 px** | **42/50 (%84.0)** | **24/25 (%96.0)** | **18/25 (%72.0)** | **3.69 s** | **1.14** | %12.0 | **0** | **$0.0524** |
 | `v0.11.69` `cascade` | 1568 px | 41/50 (%82.0) | 24/25 (%96.0) | 17/25 (%68.0) | 7.80 s | 2.24 | %98.0 | 1 | $0.1111 |
+| **`v0.11.69` `standard` (`openai/gpt-6.1-terra`)** | **1568 px** | **47/50 (%94.0)** | **25/25 (%100.0)** | **22/25 (%88.0)** | 5.46 s | 1.80 | %80.0 | **0** | $0.2455 |
+
+**Model karşılaştırması (`standard@1568`, `v0.11.69`):** `anthropic/claude-haiku-5.5` yerine `openai/gpt-6.1-terra` kullanıldığında doğruluk **42/50 (%84.0)** → **47/50 (%94.0)** (`+10.0 puan`; metin `25/25`, ikon `22/25`, Windows Common `8/8`, AutoCAD `4/5`, Premiere `4/5`) yükseliyor; Terra görevlerin `%80.0`'inde kendiliğinden `CloseUp` kullanıyor (Haiku `%12.0`), bunun karşılığında ortalama süre `~1.5×` (`5.46 s` vs `3.69 s`) ve maliyet `~4.7×` (`$0.2455` vs `$0.0524`) artıyor.
 
 **Uygulama kırılımı (`v0.11.67` `standard@1280` → `v0.11.69` `standard@1568`):** Photoshop `5/5 → 5/5`, Unreal Engine `5/5 → 5/5`, PowerPoint `5/5 → 5/5`, Blender `4/5 → 5/5`, Excel `2/4 → 4/4`, VS Code `2/4 → 4/4`, Word `3/4 → 3/4`, Premiere `3/5 → 3/5`, Windows Common `7/8 → 6/8`, AutoCAD `2/5 → 2/5` (`cascade`'de `3/5`).
 

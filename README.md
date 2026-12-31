@@ -123,6 +123,9 @@ Measured on `2026-12-31` with `anthropic/claude-haiku-5.5` via OpenRouter, `low`
 | `v0.11.69` `cascade` (ruler + anchor fix) | 1280 px | 41/50 (82.0%) | 23/25 (92.0%) | 18/25 (72.0%) | 7.90 s | 2.12 | 98.0% | **0** | $0.1017 |
 | **`v0.11.69` `standard` (new default)** | **1568 px** | **42/50 (84.0%)** | **24/25 (96.0%)** | **18/25 (72.0%)** | **3.69 s** | **1.14** | 12.0% | **0** | **$0.0524** |
 | `v0.11.69` `cascade` | 1568 px | 41/50 (82.0%) | 24/25 (96.0%) | 17/25 (68.0%) | 7.80 s | 2.24 | 98.0% | 1 | $0.1111 |
+| **`v0.11.69` `standard` (`openai/gpt-6.1-terra`)** | **1568 px** | **47/50 (94.0%)** | **25/25 (100.0%)** | **22/25 (88.0%)** | 5.46 s | 1.80 | 80.0% | **0** | $0.2455 |
+
+**Model comparison (`standard@1568`, `v0.11.69`):** Switching from `anthropic/claude-haiku-5.5` to `openai/gpt-6.1-terra` lifts accuracy from **42/50 (84.0%)** to **47/50 (94.0%)** (`+10.0 pts`; text `25/25`, icon `22/25`, Windows Common `8/8`, AutoCAD `4/5`, Premiere `4/5`), as Terra chooses `CloseUp` on `80.0%` of tasks vs Haiku's `12.0%`, at `~1.5×` average latency (`5.46 s` vs `3.69 s`) and `~4.7×` cost (`$0.2455` vs `$0.0524`).
 
 **Per-app breakdown (`v0.11.67` `standard@1280` → `v0.11.69` `standard@1568`):** Photoshop `5/5 → 5/5`, Unreal Engine `5/5 → 5/5`, PowerPoint `5/5 → 5/5`, Blender `4/5 → 5/5`, Excel `2/4 → 4/4`, VS Code `2/4 → 4/4`, Word `3/4 → 3/4`, Premiere `3/5 → 3/5`, Windows Common `7/8 → 6/8`, AutoCAD `2/5 → 2/5` (`3/5` in `cascade`).
 
