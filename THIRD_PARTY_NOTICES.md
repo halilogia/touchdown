@@ -45,6 +45,11 @@ SOFTWARE.
 - [NAudio](https://github.com/naudio/NAudio) — MIT
 - Microsoft WebView2 SDK (`Microsoft.Web.WebView2`) — Microsoft Software License Terms
 
+## Benchmarks
+
+- [ScreenSpot-Pro](https://huggingface.co/datasets/likaixin/ScreenSpot-Pro) (`likaixin/ScreenSpot-Pro`) — MIT License (downloaded on demand by `tools/Touchdown.Bench`, not bundled in this repository)
+- [Windows Agent Arena](https://github.com/microsoft/WindowsAgentArena) (`microsoft/WindowsAgentArena`) — MIT License (task and deterministic evaluator specification format adapted for `benchmarks/windows-suite.json`)
+
 ## Local Speech Models (downloaded on demand, not bundled)
 
 - **Turkish:** Powered by **mihu** ([turkish-stt-66m-v2](https://huggingface.co/mihuai/turkish-stt-66m-v2)) — mihu Community License

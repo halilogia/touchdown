@@ -79,6 +79,21 @@ Türkçe: **Powered by mihu** ([turkish-stt-66m-v2](https://huggingface.co/mihua
 - Söylenen "evet" adıma izin verir ve kimin sesi olduğunu ayıramaz. Odada başkaları varsa mikrofonu kapat.
 - Anahtarın Windows hesabın için şifrelenir. Kayıtlar `%LOCALAPPDATA%\Touchdown\logs` içinde kalır; verdiğin işleri ve modelin gördüklerini içerir. Hafıza yanlarındaki `memory.json` dosyasındadır.
 
+## Benchmark (`Touchdown.Bench`)
+
+`tools/Touchdown.Bench` Touchdown'ı bağımsız olarak ölçmek ve sürümler arası A/B karşılaştırması yapmak için kullanılır:
+
+- **`screenspot`**: [`likaixin/ScreenSpot-Pro`](https://huggingface.co/datasets/likaixin/ScreenSpot-Pro) (MIT) veri setinden 10 masaüstü uygulamasına yayılmış sabit 50 görevlik (25 metin / 25 ikon) alt kümeyi isteğe bağlı indirip önbelleğe alır; masaüstüne dokunmadan `standard` ve 2× `CloseUp` kullanan iki aşamalı `cascade` modlarını kıyaslar.
+- **`windows`**: `benchmarks/windows-suite.json` içindeki WAA uyumlu 15 yalıtılmış sandbox Windows görevini deterministik dosya doğrulayıcılarıyla çalıştırır.
+- **`compare`**: İki JSON raporunu ortak görevler üzerinden doğruluk, hız, maliyet, yeni geçen ve gerileyen görev bazında karşılaştırır.
+
+```powershell
+dotnet run --project tools/Touchdown.Bench -c Release -- list
+dotnet run --project tools/Touchdown.Bench -c Release -- screenspot --limit 50 --mode standard --tag base
+dotnet run --project tools/Touchdown.Bench -c Release -- screenspot --limit 50 --mode cascade --tag cascade
+dotnet run --project tools/Touchdown.Bench -c Release -- compare benchmarks/results/base.json benchmarks/results/cascade.json
+```
+
 ## Sınırlar
 
 Çoklu monitör destekler (varsayılan olarak aktif ekranı izler, Ayarlar'dan belirli bir ekran seçilebilir). Sesli cevap vermez. Yönetici olarak açılmış pencereler kullanılamaz.

@@ -6,7 +6,7 @@
     <UseWindowsForms>true</UseWindowsForms>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
-    <Version>0.11.65</Version>
+    <Version>0.11.66</Version>
     <ApplicationIcon>..\..\assets\touchdown.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <NoWarn>$(NoWarn);WFO0003</NoWarn>
@@ -23,6 +23,7 @@
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Touchdown.Tests" />
+    <InternalsVisibleTo Include="Touchdown.Bench" />
     <InternalsVisibleTo Include="Touchdown.GameBench" />
     <Using Include="System.IO" />
     <Using Include="System.Net.Http" />

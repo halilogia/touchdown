@@ -108,6 +108,21 @@ The code is small on purpose. `TaskRunner` holds the flow, `SafetyRules` the app
 dotnet test
 ```
 
+## Benchmarks (`Touchdown.Bench`)
+
+`tools/Touchdown.Bench` measures Touchdown independently without altering the app itself:
+
+- **`screenspot`**: Downloads and caches a deterministic stratified subset (up to 50 tasks, balanced 25 text / 25 icon across 10 desktop apps) from [`likaixin/ScreenSpot-Pro`](https://huggingface.co/datasets/likaixin/ScreenSpot-Pro) (MIT), and supports A/B testing `standard` vs two-stage `cascade` (`CloseUp` 2× crop) grounding with zero desktop interference.
+- **`windows`**: Runs 15 WAA-compatible local sandboxed Windows tasks defined in `benchmarks/windows-suite.json` with deterministic file evaluators.
+- **`compare`**: Computes accuracy, speed, cost, newly passed, and regressed task diffs between two JSON benchmark reports.
+
+```powershell
+dotnet run --project tools/Touchdown.Bench -c Release -- list
+dotnet run --project tools/Touchdown.Bench -c Release -- screenspot --limit 50 --mode standard --tag base
+dotnet run --project tools/Touchdown.Bench -c Release -- screenspot --limit 50 --mode cascade --tag cascade
+dotnet run --project tools/Touchdown.Bench -c Release -- compare benchmarks/results/base.json benchmarks/results/cascade.json
+```
+
 ## Limits
 
 Works across multiple monitors (follows the active screen by default, or pick a specific monitor in Settings). It does not speak. Windows that run as administrator cannot be controlled.

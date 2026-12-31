@@ -1,0 +1,226 @@
+[
+  {
+    "id": "win-01-notepad-create",
+    "category": "notepad",
+    "instruction": "Open Notepad, write the exact single line 'Touchdown bench ready' and save it as '{{SANDBOX}}\\hello.txt'.",
+    "setup_files": {},
+    "evaluator": {
+      "type": "file_exact_trimmed",
+      "path": "hello.txt",
+      "expected": "Touchdown bench ready"
+    },
+    "max_turns": 20,
+    "max_cost_usd": 0.15
+  },
+  {
+    "id": "win-02-turkish-utf8-note",
+    "category": "notepad",
+    "instruction": "Create a UTF-8 text file '{{SANDBOX}}\\not.txt' containing the exact Turkish sentence 'Günlük çalışma planı: güneşli öğleden sonra 3 görev tamamla.'",
+    "setup_files": {},
+    "evaluator": {
+      "type": "file_contains_all",
+      "path": "not.txt",
+      "contains": ["Günlük", "çalışma", "planı", "güneşli", "öğleden", "tamamla"]
+    },
+    "max_turns": 20,
+    "max_cost_usd": 0.15
+  },
+  {
+    "id": "win-03-notepad-replace-word",
+    "category": "notepad",
+    "instruction": "Open '{{SANDBOX}}\\draft.txt' in Notepad, replace every occurrence of 'alpha' with 'release', and save the file.",
+    "setup_files": {
+      "draft.txt": "Build channel: alpha\nStatus: alpha testing\nNext: promote alpha\n"
+    },
+    "evaluator": {
+      "type": "file_contains_all",
+      "path": "draft.txt",
+      "contains": ["Build channel: release", "Status: release testing", "Next: promote release"]
+    },
+    "max_turns": 25,
+    "max_cost_usd": 0.18
+  },
+  {
+    "id": "win-04-json-theme-update",
+    "category": "editing",
+    "instruction": "Edit '{{SANDBOX}}\\config.json' so that settings.theme is 'dark' and save it as valid JSON.",
+    "setup_files": {
+      "config.json": "{\n  \"app\": \"demo\",\n  \"settings\": {\n    \"theme\": \"light\",\n    \"language\": \"tr\"\n  }\n}\n"
+    },
+    "evaluator": {
+      "type": "json_property_equals",
+      "path": "config.json",
+      "property": "settings.theme",
+      "expected": "dark"
+    },
+    "max_turns": 25,
+    "max_cost_usd": 0.18
+  },
+  {
+    "id": "win-05-json-budget-update",
+    "category": "editing",
+    "instruction": "Update '{{SANDBOX}}\\budget.json' so that limits.dailyUsd is 12 and keep valid JSON.",
+    "setup_files": {
+      "budget.json": "{\n  \"limits\": {\n    \"dailyUsd\": 5,\n    \"turns\": 50\n  }\n}\n"
+    },
+    "evaluator": {
+      "type": "json_property_equals",
+      "path": "budget.json",
+      "property": "limits.dailyUsd",
+      "expected": "12"
+    },
+    "max_turns": 25,
+    "max_cost_usd": 0.18
+  },
+  {
+    "id": "win-06-csv-append-row",
+    "category": "editing",
+    "instruction": "Open '{{SANDBOX}}\\tasks.csv' and add a new row at the end: '4,Benchmark,Done'. Save the file.",
+    "setup_files": {
+      "tasks.csv": "id,title,status\n1,Build,Done\n2,Test,Done\n3,Docs,Pending\n"
+    },
+    "evaluator": {
+      "type": "file_contains_all",
+      "path": "tasks.csv",
+      "contains": ["1,Build,Done", "4,Benchmark,Done"]
+    },
+    "max_turns": 25,
+    "max_cost_usd": 0.18
+  },
+  {
+    "id": "win-07-folder-create",
+    "category": "explorer",
+    "instruction": "Inside '{{SANDBOX}}', create a new folder named 'archive' and place an empty text file named 'done.txt' inside it.",
+    "setup_files": {},
+    "evaluator": {
+      "type": "file_exists",
+      "path": "archive\\done.txt"
+    },
+    "max_turns": 25,
+    "max_cost_usd": 0.18
+  },
+  {
+    "id": "win-08-file-rename",
+    "category": "explorer",
+    "instruction": "In '{{SANDBOX}}', rename 'old_report.txt' to 'final_report.txt'. Keep its contents unchanged.",
+    "setup_files": {
+      "old_report.txt": "Quarterly summary complete."
+    },
+    "evaluator": {
+      "type": "file_exact_trimmed",
+      "path": "final_report.txt",
+      "expected": "Quarterly summary complete."
+    },
+    "max_turns": 20,
+    "max_cost_usd": 0.15
+  },
+  {
+    "id": "win-09-organize-files",
+    "category": "explorer",
+    "instruction": "In '{{SANDBOX}}', move 'notes.txt' and 'todo.txt' into a new subfolder called 'docs'.",
+    "setup_files": {
+      "notes.txt": "Project notes",
+      "todo.txt": "Ship release"
+    },
+    "evaluator": {
+      "type": "directory_has_files",
+      "path": "docs",
+      "files": ["notes.txt", "todo.txt"]
+    },
+    "max_turns": 30,
+    "max_cost_usd": 0.22
+  },
+  {
+    "id": "win-10-merge-two-files",
+    "category": "multistep",
+    "instruction": "Read '{{SANDBOX}}\\part1.txt' and '{{SANDBOX}}\\part2.txt', then save both lines combined into '{{SANDBOX}}\\merged.txt'.",
+    "setup_files": {
+      "part1.txt": "Section A: Speed improved by 40%",
+      "part2.txt": "Section B: Memory usage dropped by 15%"
+    },
+    "evaluator": {
+      "type": "file_contains_all",
+      "path": "merged.txt",
+      "contains": ["Section A: Speed improved by 40%", "Section B: Memory usage dropped by 15%"]
+    },
+    "max_turns": 30,
+    "max_cost_usd": 0.22
+  },
+  {
+    "id": "win-11-summarize-log",
+    "category": "reading",
+    "instruction": "Read '{{SANDBOX}}\\events.log' and write the total count of ERROR lines and the failing module name into '{{SANDBOX}}\\summary.txt'.",
+    "setup_files": {
+      "events.log": "INFO boot complete\nERROR audio-init microphone unavailable\nWARN retry scheduled\nERROR audio-init timeout\nINFO fallback enabled\nERROR audio-init failed\n"
+    },
+    "evaluator": {
+      "type": "file_contains_all",
+      "path": "summary.txt",
+      "contains": ["3", "audio-init"],
+      "ignore_case": true
+    },
+    "max_turns": 30,
+    "max_cost_usd": 0.22
+  },
+  {
+    "id": "win-12-markdown-checklist",
+    "category": "notepad",
+    "instruction": "Open '{{SANDBOX}}\\checklist.md' and mark the 'Run tests' item as checked ([x]), then save.",
+    "setup_files": {
+      "checklist.md": "# Release\n- [x] Build app\n- [ ] Run tests\n- [ ] Tag release\n"
+    },
+    "evaluator": {
+      "type": "file_regex",
+      "path": "checklist.md",
+      "expected": "\\-\\s*\\[x\\]\\s*Run tests",
+      "ignore_case": true
+    },
+    "max_turns": 25,
+    "max_cost_usd": 0.18
+  },
+  {
+    "id": "win-13-extract-emails",
+    "category": "reading",
+    "instruction": "Read '{{SANDBOX}}\\contacts.txt' and save only the email addresses (one per line) into '{{SANDBOX}}\\emails.txt'.",
+    "setup_files": {
+      "contacts.txt": "Ali - ali@example.org (design)\nAyse - ayse@example.com (qa)\nMemo - no email\n"
+    },
+    "evaluator": {
+      "type": "file_contains_all",
+      "path": "emails.txt",
+      "contains": ["ali@example.org", "ayse@example.com"]
+    },
+    "max_turns": 30,
+    "max_cost_usd": 0.22
+  },
+  {
+    "id": "win-14-sort-numbers",
+    "category": "multistep",
+    "instruction": "Read '{{SANDBOX}}\\numbers.txt', sort the numbers in ascending order, and write them comma-separated into '{{SANDBOX}}\\sorted.txt'.",
+    "setup_files": {
+      "numbers.txt": "42, 7, 19, 3, 25"
+    },
+    "evaluator": {
+      "type": "file_regex",
+      "path": "sorted.txt",
+      "expected": "3\\s*,\\s*7\\s*,\\s*19\\s*,\\s*25\\s*,\\s*42"
+    },
+    "max_turns": 30,
+    "max_cost_usd": 0.22
+  },
+  {
+    "id": "win-15-copy-and-append",
+    "category": "explorer",
+    "instruction": "Copy '{{SANDBOX}}\\base.txt' to '{{SANDBOX}}\\copy.txt', then add a new line saying 'VERIFIED' to the copy.",
+    "setup_files": {
+      "base.txt": "Template v1"
+    },
+    "evaluator": {
+      "type": "file_contains_all",
+      "path": "copy.txt",
+      "contains": ["Template v1", "VERIFIED"]
+    },
+    "max_turns": 30,
+    "max_cost_usd": 0.22
+  }
+]

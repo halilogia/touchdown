@@ -7,3 +7,5 @@ obj/
 *.key
 .env
 screenshots/*/_yerel/
+benchmarks/cache/
+benchmarks/results/
