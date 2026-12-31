@@ -103,6 +103,31 @@ public sealed class BenchTests
     }
 
     [Test]
+    public async Task GroundingRunner_CascadeMode_RetriesCloseUpAfterEmptyTurn1()
+    {
+        using var bmp = new Bitmap(2560, 1440);
+        var sample = new ScreenSpotSample("s3", "vscode", "macos", "dev", "icon", "close tab", "v/1.png", [500, 880, 520, 910], [2560, 1440]);
+        var seenCloseUps = new List<bool>();
+
+        var model = new FakeGroundingModel((turn, view) =>
+        {
+            seenCloseUps.Add(view.CloseUpJpeg is { Length: > 0 } && view.CloseUpRegion is not null);
+            return turn switch
+            {
+                1 => new Plan("empty", "", [], false, 0, null, "continue", "", false),
+                2 => new Plan("zoom", "", [new AgentAction("closeup", X: 255, Y: 448)], false, 0, null, "continue", "", true),
+                _ => new Plan("hit", "", [new AgentAction("click", X: 255, Y: 448)], false, 0, null, "finished", "done", false)
+            };
+        });
+
+        var result = await GroundingRunner.RunSampleAsync(model, sample, bmp, new GroundingOptions(GroundingMode.Cascade, 1280, MaxTurns: 3));
+        Assert.That(result.Passed, Is.True);
+        Assert.That(result.Turns, Is.EqualTo(3));
+        Assert.That(result.UsedCloseUp, Is.True);
+        Assert.That(seenCloseUps, Is.EqualTo(new[] { false, false, true }));
+    }
+
+    [Test]
     public void WindowsSuite_Evaluators_VerifyAllSixModes()
     {
         var dir = Path.Combine(Path.GetTempPath(), "touchdown-bench-test-" + Guid.NewGuid().ToString("N"));

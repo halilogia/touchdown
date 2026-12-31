@@ -110,9 +110,26 @@ dotnet test
 
 ## Benchmarks (`Touchdown.Bench`)
 
-`tools/Touchdown.Bench` measures Touchdown independently without altering the app itself:
+`tools/Touchdown.Bench` evaluates Touchdown independently with reproducible commands and zero desktop interference for visual grounding.
 
-- **`screenspot`**: Downloads and caches a deterministic stratified subset (up to 50 tasks, balanced 25 text / 25 icon across 10 desktop apps) from [`likaixin/ScreenSpot-Pro`](https://huggingface.co/datasets/likaixin/ScreenSpot-Pro) (MIT), and supports A/B testing `standard` vs two-stage `cascade` (`CloseUp` 2× crop) grounding with zero desktop interference.
+### ScreenSpot-Pro — 50-Task Stratified Subset (`v0.11.67`)
+
+Measured on `2026-12-31` with `anthropic/claude-haiku-5.5` via OpenRouter, `1280px` screenshot width, `low` effort, and fixed `seed=2026050` across 10 desktop apps (Windows OS, Photoshop, Blender, PowerPoint, Premiere, Unreal Engine, AutoCAD, VS Code, Word, Excel; **25 text / 25 icon**).
+
+| Mode | Overall | Text | Icon | Avg Time | Avg Turns | CloseUp Rate | Total Cost |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| **`standard`** (adaptive `closeup`) | **38/50 (76.0%)** | 22/25 (88.0%) | 16/25 (64.0%) | **4.09 s** | **1.30** | 12.0% | **$0.0562** |
+| **`cascade`** (forced 2× `closeup`) | **38/50 (76.0%)** | 22/25 (88.0%) | 16/25 (64.0%) | 7.80 s | 2.38 | 76.0% | $0.1072 |
+
+**Per-app breakdown (`standard` → `cascade`):** Photoshop `5/5 → 5/5`, Unreal Engine `5/5 → 5/5`, PowerPoint `5/5 → 4/5`, Windows Common `7/8 → 6/8`, Blender `4/5 → 4/5`, Word `3/4 → 3/4`, Premiere `3/5 → 3/5`, Excel `2/4 → 2/4`, VS Code `2/4 → 3/4`, AutoCAD `2/5 → 3/5`.
+
+**Key takeaway:** Forcing 2× `CloseUp` on every task recovered 4 hard targets (`autocad_windows_2`, `excel_macos_20`, `vscode_macos_28`, `windows_common_windows_62`), but regressed 4 others (`excel_macos_62`, `powerpoint_windows_45`, `windows_common_windows_33`, `windows_common_windows_43`) — mainly from hitting the 3-turn limit without emitting a click. Adaptive **`standard`** mode therefore matches accuracy at nearly **half the latency and cost** (`4.09 s`, `$0.0562` for 50 tasks).
+
+> **Scope & external context:** Published full-dataset `ScreenSpot-Pro` (1,581 tasks) scores are roughly **55–70%** for direct frontier vision models and **80–85%** for specialized cascaded-zoom systems. Those figures are for the full dataset and are not directly interchangeable with this fixed 50-task subset — they are provided for context alongside the exact command to reproduce or run more tasks below.
+
+### Suites & Reproduction
+
+- **`screenspot`**: Downloads and caches the deterministic stratified subset (up to 50 tasks, 25 text / 25 icon) from [`likaixin/ScreenSpot-Pro`](https://huggingface.co/datasets/likaixin/ScreenSpot-Pro) (MIT), comparing `standard` vs two-stage `cascade` (`CloseUp` 2× crop) grounding.
 - **`windows`**: Runs 15 WAA-compatible local sandboxed Windows tasks defined in `benchmarks/windows-suite.json` with deterministic file evaluators.
 - **`compare`**: Computes accuracy, speed, cost, newly passed, and regressed task diffs between two JSON benchmark reports.
 

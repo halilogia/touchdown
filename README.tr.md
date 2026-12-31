@@ -81,9 +81,26 @@ Türkçe: **Powered by mihu** ([turkish-stt-66m-v2](https://huggingface.co/mihua
 
 ## Benchmark (`Touchdown.Bench`)
 
-`tools/Touchdown.Bench` Touchdown'ı bağımsız olarak ölçmek ve sürümler arası A/B karşılaştırması yapmak için kullanılır:
+`tools/Touchdown.Bench`, Touchdown'ı bağımsız olarak ve tekrarlanabilir komutlarla ölçer; görsel tıklama testi canlı masaüstüne dokunmadan çalışır.
 
-- **`screenspot`**: [`likaixin/ScreenSpot-Pro`](https://huggingface.co/datasets/likaixin/ScreenSpot-Pro) (MIT) veri setinden 10 masaüstü uygulamasına yayılmış sabit 50 görevlik (25 metin / 25 ikon) alt kümeyi isteğe bağlı indirip önbelleğe alır; masaüstüne dokunmadan `standard` ve 2× `CloseUp` kullanan iki aşamalı `cascade` modlarını kıyaslar.
+### ScreenSpot-Pro — 50 Görevlik Sabit Alt Küme (`v0.11.67`)
+
+`2026-12-31` tarihinde OpenRouter üzerinden `anthropic/claude-haiku-5.5`, `1280px` ekran genişliği, `low` efor ve sabit `seed=2026050` ile 10 masaüstü uygulamasında (Windows OS, Photoshop, Blender, PowerPoint, Premiere, Unreal Engine, AutoCAD, VS Code, Word, Excel; **25 metin / 25 ikon**) ölçüldü.
+
+| Mod | Genel | Metin | İkon | Ort. Süre | Ort. Tur | CloseUp | Toplam Maliyet |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| **`standard`** (uyarlamalı `closeup`) | **38/50 (%76.0)** | 22/25 (%88.0) | 16/25 (%64.0) | **4.09 s** | **1.30** | %12.0 | **$0.0562** |
+| **`cascade`** (zorunlu 2× `closeup`) | **38/50 (%76.0)** | 22/25 (%88.0) | 16/25 (%64.0) | 7.80 s | 2.38 | %76.0 | $0.1072 |
+
+**Uygulama kırılımı (`standard` → `cascade`):** Photoshop `5/5 → 5/5`, Unreal Engine `5/5 → 5/5`, PowerPoint `5/5 → 4/5`, Windows Common `7/8 → 6/8`, Blender `4/5 → 4/5`, Word `3/4 → 3/4`, Premiere `3/5 → 3/5`, Excel `2/4 → 2/4`, VS Code `2/4 → 3/4`, AutoCAD `2/5 → 3/5`.
+
+**Ölçümden çıkan sonuç:** 2× `CloseUp`'ı her görevde zorunlu kılmak 4 zor görevi kurtardı (`autocad_windows_2`, `excel_macos_20`, `vscode_macos_28`, `windows_common_windows_62`), ancak 4 görevde geriledi (`excel_macos_62`, `powerpoint_windows_45`, `windows_common_windows_33`, `windows_common_windows_43`) — ana neden 3 tur sınırı içinde tıklama üretilmemesi oldu. Bu nedenle uyarlamalı **`standard`** modu aynı doğruluğu **yaklaşık yarı süre ve yarı maliyetle** (`4.09 s`, 50 görev için `$0.0562`) yakalıyor.
+
+> **Kapsam ve dış referans:** Yayımlanmış tam `ScreenSpot-Pro` (1.581 görev) skorları tek atışlı güncel görsel modellerde kabaca **%55–70**, özel kademeli yakınlaştırma (cascaded zoom) sistemlerinde **%80–85** bandındadır. Bu rakamlar tam veri setine aittir ve buradaki sabit 50 görevlik alt kümeyle birebir eşit değildir; bağlam amacıyla verilmiştir ve aşağıdaki komutlarla herkes tarafından yeniden çalıştırılabilir.
+
+### Test Setleri ve Tekrarlama
+
+- **`screenspot`**: [`likaixin/ScreenSpot-Pro`](https://huggingface.co/datasets/likaixin/ScreenSpot-Pro) (MIT) veri setinden sabit 50 görevlik (25 metin / 25 ikon) alt kümeyi isteğe bağlı indirip önbelleğe alır; `standard` ve 2× `CloseUp` kullanan iki aşamalı `cascade` modlarını kıyaslar.
 - **`windows`**: `benchmarks/windows-suite.json` içindeki WAA uyumlu 15 yalıtılmış sandbox Windows görevini deterministik dosya doğrulayıcılarıyla çalıştırır.
 - **`compare`**: İki JSON raporunu ortak görevler üzerinden doğruluk, hız, maliyet, yeni geçen ve gerileyen görev bazında karşılaştırır.
 

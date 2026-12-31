@@ -90,12 +90,11 @@ public static class GroundingRunner
             while (turns < maxTurns)
             {
                 turns++;
-                bool isCascadeTurn1 = options.Mode == GroundingMode.Cascade && turns == 1;
-                string goal = BuildGoal(sample.Instruction, options.Mode, turns, closeUpRegion is not null);
+                bool needsCascadeCrop = options.Mode == GroundingMode.Cascade && !usedCloseUp && turns < maxTurns;
+                string goal = BuildGoal(sample.Instruction, needsCascadeCrop, closeUpRegion is not null);
                 var view = new ScreenView(viewJpeg, viewWidth, viewHeight, windowLabel, [], "", closeUpJpeg, closeUpRegion);
-                string effort = isCascadeTurn1 ? options.Effort : (closeUpRegion is not null ? options.Effort : options.Effort);
 
-                var reply = await model.DecideAsync(goal, history, view, effort, ct);
+                var reply = await model.DecideAsync(goal, history, view, options.Effort, ct);
                 totalCost += reply.Cost;
                 var actions = reply.Value.Actions;
 
@@ -108,7 +107,7 @@ public static class GroundingRunner
                 var closeUpAction = actions.FirstOrDefault(a => a.Op == "closeup");
                 var clickAction = actions.FirstOrDefault(a => a.IsClick);
 
-                if (isCascadeTurn1)
+                if (needsCascadeCrop)
                 {
                     var anchor = closeUpAction ?? clickAction ?? actions.FirstOrDefault(a => a.Op == "move");
                     if (anchor is not null)
@@ -203,10 +202,10 @@ public static class GroundingRunner
             DefaultCascadeBoxHalf * 2);
     }
 
-    private static string BuildGoal(string instruction, GroundingMode mode, int turn, bool hasCloseUp)
+    private static string BuildGoal(string instruction, bool needsCascadeCrop, bool hasCloseUp)
     {
-        if (mode == GroundingMode.Cascade && turn == 1)
-            return $"GUI grounding benchmark (step 1 of 2, coarse localization). Locate the UI element for: \"{instruction}\". Call `closeup` centered on the target area (or with x,y,x2,y2 bounding it) so you can verify it at 2x zoom next turn. Do not guess a final click yet.";
+        if (needsCascadeCrop)
+            return $"GUI grounding benchmark (step 1 of 2, coarse localization). Locate the UI element for: \"{instruction}\". You MUST return one `closeup` action with x, y centered on the target area (or x, y, x2, y2 bounding it) in global screenshot pixels so you can inspect it at 2x zoom next turn.";
 
         if (hasCloseUp)
             return $"GUI grounding benchmark (final step). Click precisely on the UI element for: \"{instruction}\". A zoomed 2x close-up is attached for verification; return a single `click` using global screenshot pixel coordinates (x, y) inside the target element.";
