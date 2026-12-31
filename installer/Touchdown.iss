@@ -1,5 +1,5 @@
 #ifndef MyAppVersion
-  #define MyAppVersion "0.11.67"
+  #define MyAppVersion "0.11.69"
 #endif
 #ifndef PublishDir
   #define PublishDir "..\out\Touchdown"

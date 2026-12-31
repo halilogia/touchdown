@@ -201,6 +201,41 @@ public class SpeedVisionTests
         Assert.That(viewRegion.Y, Is.InRange(0, 720));
     }
 
+    [Test]
+    public void CloseUp_ChooseTickStep_PicksReadableIntervals()
+    {
+        Assert.That(CloseUp.ChooseTickStep(50), Is.EqualTo(10));
+        Assert.That(CloseUp.ChooseTickStep(144), Is.EqualTo(20));
+        Assert.That(CloseUp.ChooseTickStep(256), Is.EqualTo(50));
+        Assert.That(CloseUp.ChooseTickStep(640), Is.EqualTo(100));
+        Assert.That(CloseUp.ChooseTickStep(1280), Is.EqualTo(200));
+    }
+
+    [Test]
+    public void CloseUp_Crop_DrawsDarkCoordinateRulerOutsideImageWithoutExceedingMaxWidth()
+    {
+        using var full = new Bitmap(1920, 1080, PixelFormat.Format24bppRgb);
+        using (var g = Graphics.FromImage(full))
+            g.Clear(Color.SteelBlue);
+
+        var result = CloseUp.Crop(full, new Rectangle(0, 0, 1920, 1080), new Region(640, 360, 0, 0), 1280, 720);
+        Assert.That(result, Is.Not.Null);
+
+        using var ms = new MemoryStream(result!.Value.Jpeg);
+        using var decoded = new Bitmap(ms);
+        Assert.That(decoded.Width, Is.LessThanOrEqualTo(1280));
+
+        var rulerCorner = decoded.GetPixel(1, 1);
+        Assert.That(rulerCorner.R, Is.LessThan(40));
+        Assert.That(rulerCorner.G, Is.LessThan(40));
+        Assert.That(rulerCorner.B, Is.LessThan(45));
+
+        var interior = decoded.GetPixel(CloseUp.RulerLeftPx + 30, CloseUp.RulerTopPx + 30);
+        Assert.That(Math.Abs(interior.R - Color.SteelBlue.R), Is.LessThan(25));
+        Assert.That(Math.Abs(interior.G - Color.SteelBlue.G), Is.LessThan(25));
+        Assert.That(Math.Abs(interior.B - Color.SteelBlue.B), Is.LessThan(25));
+    }
+
     // ---------- DoneGate ----------
 
     [Test]

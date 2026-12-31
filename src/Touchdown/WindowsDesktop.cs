@@ -20,7 +20,7 @@ public interface IUserSurface
 /// <summary>The screen of this PC: looks, waits and acts on it across single or multiple monitors.</summary>
 public sealed class WindowsDesktop(IUserSurface user, ActionSpeed speed = ActionSpeed.Balanced, string monitor = AppSettings.ActiveMonitor, bool fastCapture = false, bool privacyShield = true, bool borrowPointer = true) : IDesktop, IDisposable
 {
-    internal const int DefaultPictureWidth = 1280, FastPictureWidth = 1024;
+    internal const int DefaultPictureWidth = 1568, FastPictureWidth = 1024;
     internal const long DefaultJpegQuality = 85L, FastJpegQuality = 75L;
     internal const int DefaultElementTimeoutMs = 900, FastElementTimeoutMs = 350;
     private const int LongestHold = 5000; // milliseconds a key or button may stay down

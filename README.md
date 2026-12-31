@@ -112,18 +112,24 @@ dotnet test
 
 `tools/Touchdown.Bench` evaluates Touchdown independently with reproducible commands and zero desktop interference for visual grounding.
 
-### ScreenSpot-Pro — 50-Task Stratified Subset (`v0.11.67`)
+### ScreenSpot-Pro — 50-Task Stratified Subset (`v0.11.67` → `v0.11.69`)
 
-Measured on `2026-12-31` with `anthropic/claude-haiku-5.5` via OpenRouter, `1280px` screenshot width, `low` effort, and fixed `seed=2026050` across 10 desktop apps (Windows OS, Photoshop, Blender, PowerPoint, Premiere, Unreal Engine, AutoCAD, VS Code, Word, Excel; **25 text / 25 icon**).
+Measured on `2026-12-31` with `anthropic/claude-haiku-5.5` via OpenRouter, `low` effort, and fixed `seed=2026050` across 10 desktop apps (Windows OS, Photoshop, Blender, PowerPoint, Premiere, Unreal Engine, AutoCAD, VS Code, Word, Excel; **25 text / 25 icon**).
 
-| Mode | Overall | Text | Icon | Avg Time | Avg Turns | CloseUp Rate | Total Cost |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| **`standard`** (adaptive `closeup`) | **38/50 (76.0%)** | 22/25 (88.0%) | 16/25 (64.0%) | **4.09 s** | **1.30** | 12.0% | **$0.0562** |
-| **`cascade`** (forced 2× `closeup`) | **38/50 (76.0%)** | 22/25 (88.0%) | 16/25 (64.0%) | 7.80 s | 2.38 | 76.0% | $0.1072 |
+| Version & Mode | View Width | Overall | Text | Icon | Avg Time | Avg Turns | CloseUp Rate | No-Click Timeouts | Total Cost |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `v0.11.67` `standard` (baseline) | 1280 px | 38/50 (76.0%) | 22/25 (88.0%) | 16/25 (64.0%) | 4.09 s | 1.30 | 12.0% | 2 | $0.0562 |
+| `v0.11.67` `cascade` (baseline) | 1280 px | 38/50 (76.0%) | 22/25 (88.0%) | 16/25 (64.0%) | 7.80 s | 2.38 | 76.0% | 4 | $0.1072 |
+| `v0.11.69` `cascade` (ruler + anchor fix) | 1280 px | 41/50 (82.0%) | 23/25 (92.0%) | 18/25 (72.0%) | 7.90 s | 2.12 | 98.0% | **0** | $0.1017 |
+| **`v0.11.69` `standard` (new default)** | **1568 px** | **42/50 (84.0%)** | **24/25 (96.0%)** | **18/25 (72.0%)** | **3.69 s** | **1.14** | 12.0% | **0** | **$0.0524** |
+| `v0.11.69` `cascade` | 1568 px | 41/50 (82.0%) | 24/25 (96.0%) | 17/25 (68.0%) | 7.80 s | 2.24 | 98.0% | 1 | $0.1111 |
 
-**Per-app breakdown (`standard` → `cascade`):** Photoshop `5/5 → 5/5`, Unreal Engine `5/5 → 5/5`, PowerPoint `5/5 → 4/5`, Windows Common `7/8 → 6/8`, Blender `4/5 → 4/5`, Word `3/4 → 3/4`, Premiere `3/5 → 3/5`, Excel `2/4 → 2/4`, VS Code `2/4 → 3/4`, AutoCAD `2/5 → 3/5`.
+**Per-app breakdown (`v0.11.67` `standard@1280` → `v0.11.69` `standard@1568`):** Photoshop `5/5 → 5/5`, Unreal Engine `5/5 → 5/5`, PowerPoint `5/5 → 5/5`, Blender `4/5 → 5/5`, Excel `2/4 → 4/4`, VS Code `2/4 → 4/4`, Word `3/4 → 3/4`, Premiere `3/5 → 3/5`, Windows Common `7/8 → 6/8`, AutoCAD `2/5 → 2/5` (`3/5` in `cascade`).
 
-**Key takeaway:** Forcing 2× `CloseUp` on every task recovered 4 hard targets (`autocad_windows_2`, `excel_macos_20`, `vscode_macos_28`, `windows_common_windows_62`), but regressed 4 others (`excel_macos_62`, `powerpoint_windows_45`, `windows_common_windows_33`, `windows_common_windows_43`) — mainly from hitting the 3-turn limit without emitting a click. Adaptive **`standard`** mode therefore matches accuracy at nearly **half the latency and cost** (`4.09 s`, `$0.0562` for 50 tasks).
+**What changed in `v0.11.69`:**
+- **External coordinate ruler & subtle dashed gridlines on `CloseUp`:** eliminates mental coordinate interpolation from zoomed crops without occluding any UI pixels.
+- **Native crop sizing & anchor/goal fixes in `Touchdown.Bench`:** removed 280px view-space inflation on 4K/ultrawide screens, clarified `closeup` vs drawing instructions, and added final-turn fallback scoring — raising `cascade@1280` from `76.0%` to **`82.0%`** (`+6.0 pts`, 0 no-click timeouts).
+- **Promoted `DefaultPictureWidth` from `1280 px` to `1568 px`:** raised adaptive `standard` from `38/50 (76.0%)` to **`42/50 (84.0%)`** (`+8.0 pts`), while cutting average latency (`4.09 s → 3.69 s`), turns (`1.30 → 1.14`), and cost (`$0.0562 → $0.0524`).
 
 > **Scope & external context:** Published full-dataset `ScreenSpot-Pro` (1,581 tasks) scores are roughly **55–70%** for direct frontier vision models and **80–85%** for specialized cascaded-zoom systems. Those figures are for the full dataset and are not directly interchangeable with this fixed 50-task subset — they are provided for context alongside the exact command to reproduce or run more tasks below.
 

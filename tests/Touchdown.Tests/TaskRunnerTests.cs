@@ -962,7 +962,7 @@ public class TaskRunnerTests
 
         var normalProfile = WindowsDesktop.CaptureProfile(false);
         var fastProfile = WindowsDesktop.CaptureProfile(true);
-        Assert.That(normalProfile.Width, Is.EqualTo(1280));
+        Assert.That(normalProfile.Width, Is.EqualTo(1568));
         Assert.That(fastProfile.Width, Is.EqualTo(1024));
         Assert.That(fastProfile.JpegQuality, Is.EqualTo(75L));
         Assert.That(fastProfile.ElementTimeoutMs, Is.EqualTo(350));

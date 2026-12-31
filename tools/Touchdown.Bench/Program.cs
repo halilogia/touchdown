@@ -90,7 +90,7 @@ internal static class Program
         string modelId = Get(opts, "model", provider == AppSettings.ChatGptProvider ? ChatGPTPlanModel.DefaultModelId : settings.Model);
 
         using var http = new HttpClient { Timeout = TimeSpan.FromMinutes(2) };
-        http.DefaultRequestHeaders.UserAgent.ParseAdd("Touchdown.Bench/0.11.66");
+        http.DefaultRequestHeaders.UserAgent.ParseAdd("Touchdown.Bench/0.11.69");
         var model = CreateModel(http, provider, modelId);
 
         Console.WriteLine($"Loading ScreenSpot-Pro (limit={limit}, mode={mode}, width={width}, provider={provider}, model={modelId}, budget=${budget:F2})...");

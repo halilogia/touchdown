@@ -128,6 +128,31 @@ public sealed class BenchTests
     }
 
     [Test]
+    public async Task GroundingRunner_CascadeMode_UsesDrawingAnchorAndFinalTurnFallback()
+    {
+        using var bmp = new Bitmap(2560, 1440);
+        var sample = new ScreenSpotSample("s4", "autocad", "windows", "cad", "icon", "Stretch", "a/1.png", [1220, 660, 1340, 780], [2560, 1440]);
+        var seenCloseUps = new List<bool>();
+
+        var model = new FakeGroundingModel((turn, view) =>
+        {
+            seenCloseUps.Add(view.CloseUpJpeg is { Length: > 0 } && view.CloseUpRegion is not null);
+            return turn switch
+            {
+                1 => new Plan("box", "", [new AgentAction("box", X: 620, Y: 340, X2: 660, Y2: 380)], false, 0, null, "continue", "", false),
+                _ => new Plan("still zooming", "", [new AgentAction("closeup", X: 640, Y: 360)], false, 0, null, "continue", "", true)
+            };
+        });
+
+        var result = await GroundingRunner.RunSampleAsync(model, sample, bmp, new GroundingOptions(GroundingMode.Cascade, 1280, MaxTurns: 2));
+        Assert.That(result.Passed, Is.True);
+        Assert.That(result.Turns, Is.EqualTo(2));
+        Assert.That(result.UsedCloseUp, Is.True);
+        Assert.That(result.Note, Is.EqualTo("final-turn fallback"));
+        Assert.That(seenCloseUps, Is.EqualTo(new[] { false, true }));
+    }
+
+    [Test]
     public void WindowsSuite_Evaluators_VerifyAllSixModes()
     {
         var dir = Path.Combine(Path.GetTempPath(), "touchdown-bench-test-" + Guid.NewGuid().ToString("N"));

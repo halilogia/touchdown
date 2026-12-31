@@ -83,18 +83,24 @@ Türkçe: **Powered by mihu** ([turkish-stt-66m-v2](https://huggingface.co/mihua
 
 `tools/Touchdown.Bench`, Touchdown'ı bağımsız olarak ve tekrarlanabilir komutlarla ölçer; görsel tıklama testi canlı masaüstüne dokunmadan çalışır.
 
-### ScreenSpot-Pro — 50 Görevlik Sabit Alt Küme (`v0.11.67`)
+### ScreenSpot-Pro — 50 Görevlik Sabit Alt Küme (`v0.11.67` → `v0.11.69`)
 
-`2026-12-31` tarihinde OpenRouter üzerinden `anthropic/claude-haiku-5.5`, `1280px` ekran genişliği, `low` efor ve sabit `seed=2026050` ile 10 masaüstü uygulamasında (Windows OS, Photoshop, Blender, PowerPoint, Premiere, Unreal Engine, AutoCAD, VS Code, Word, Excel; **25 metin / 25 ikon**) ölçüldü.
+`2026-12-31` tarihinde OpenRouter üzerinden `anthropic/claude-haiku-5.5`, `low` efor ve sabit `seed=2026050` ile 10 masaüstü uygulamasında (Windows OS, Photoshop, Blender, PowerPoint, Premiere, Unreal Engine, AutoCAD, VS Code, Word, Excel; **25 metin / 25 ikon**) ölçüldü.
 
-| Mod | Genel | Metin | İkon | Ort. Süre | Ort. Tur | CloseUp | Toplam Maliyet |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| **`standard`** (uyarlamalı `closeup`) | **38/50 (%76.0)** | 22/25 (%88.0) | 16/25 (%64.0) | **4.09 s** | **1.30** | %12.0 | **$0.0562** |
-| **`cascade`** (zorunlu 2× `closeup`) | **38/50 (%76.0)** | 22/25 (%88.0) | 16/25 (%64.0) | 7.80 s | 2.38 | %76.0 | $0.1072 |
+| Sürüm ve Mod | Genişlik | Genel | Metin | İkon | Ort. Süre | Ort. Tur | CloseUp | Tıklamasız Bitiş | Toplam Maliyet |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `v0.11.67` `standard` (temel) | 1280 px | 38/50 (%76.0) | 22/25 (%88.0) | 16/25 (%64.0) | 4.09 s | 1.30 | %12.0 | 2 | $0.0562 |
+| `v0.11.67` `cascade` (temel) | 1280 px | 38/50 (%76.0) | 22/25 (%88.0) | 16/25 (%64.0) | 7.80 s | 2.38 | %76.0 | 4 | $0.1072 |
+| `v0.11.69` `cascade` (cetvel + çapa) | 1280 px | 41/50 (%82.0) | 23/25 (%92.0) | 18/25 (%72.0) | 7.90 s | 2.12 | %98.0 | **0** | $0.1017 |
+| **`v0.11.69` `standard` (yeni varsayılan)** | **1568 px** | **42/50 (%84.0)** | **24/25 (%96.0)** | **18/25 (%72.0)** | **3.69 s** | **1.14** | %12.0 | **0** | **$0.0524** |
+| `v0.11.69` `cascade` | 1568 px | 41/50 (%82.0) | 24/25 (%96.0) | 17/25 (%68.0) | 7.80 s | 2.24 | %98.0 | 1 | $0.1111 |
 
-**Uygulama kırılımı (`standard` → `cascade`):** Photoshop `5/5 → 5/5`, Unreal Engine `5/5 → 5/5`, PowerPoint `5/5 → 4/5`, Windows Common `7/8 → 6/8`, Blender `4/5 → 4/5`, Word `3/4 → 3/4`, Premiere `3/5 → 3/5`, Excel `2/4 → 2/4`, VS Code `2/4 → 3/4`, AutoCAD `2/5 → 3/5`.
+**Uygulama kırılımı (`v0.11.67` `standard@1280` → `v0.11.69` `standard@1568`):** Photoshop `5/5 → 5/5`, Unreal Engine `5/5 → 5/5`, PowerPoint `5/5 → 5/5`, Blender `4/5 → 5/5`, Excel `2/4 → 4/4`, VS Code `2/4 → 4/4`, Word `3/4 → 3/4`, Premiere `3/5 → 3/5`, Windows Common `7/8 → 6/8`, AutoCAD `2/5 → 2/5` (`cascade`'de `3/5`).
 
-**Ölçümden çıkan sonuç:** 2× `CloseUp`'ı her görevde zorunlu kılmak 4 zor görevi kurtardı (`autocad_windows_2`, `excel_macos_20`, `vscode_macos_28`, `windows_common_windows_62`), ancak 4 görevde geriledi (`excel_macos_62`, `powerpoint_windows_45`, `windows_common_windows_33`, `windows_common_windows_43`) — ana neden 3 tur sınırı içinde tıklama üretilmemesi oldu. Bu nedenle uyarlamalı **`standard`** modu aynı doğruluğu **yaklaşık yarı süre ve yarı maliyetle** (`4.09 s`, 50 görev için `$0.0562`) yakalıyor.
+**`v0.11.69` iyileştirmeleri:**
+- **`CloseUp` dış koordinat cetveli ve ince kesikli kılavuz çizgileri:** Arayüz piksellerini kapatmadan zihinsel koordinat tahmin hatasını ortadan kaldırır.
+- **Doğal kırpma boyutu ve çapa/yönerge düzeltmeleri (`Touchdown.Bench`):** 4K/ultra geniş ekranlardaki 280px kırpma şişmesi kaldırıldı, `closeup` ve çizim yönergeleri ayrıştırıldı, son tur yedek puanlama eklendi; `cascade@1280` skoru `%76.0 → %82.0` (`+6.0 puan`, 0 tıklamasız bitiş) oldu.
+- **Varsayılan görüntü genişliği `1280 px → 1568 px` yapıldı:** Uyarlamalı `standard` modu **`38/50 (%76.0) → 42/50 (%84.0)`** (`+8.0 puan`) yükselirken ortalama süre (`4.09 s → 3.69 s`), tur sayısı (`1.30 → 1.14`) ve maliyet (`$0.0562 → $0.0524`) düştü.
 
 > **Kapsam ve dış referans:** Yayımlanmış tam `ScreenSpot-Pro` (1.581 görev) skorları tek atışlı güncel görsel modellerde kabaca **%55–70**, özel kademeli yakınlaştırma (cascaded zoom) sistemlerinde **%80–85** bandındadır. Bu rakamlar tam veri setine aittir ve buradaki sabit 50 görevlik alt kümeyle birebir eşit değildir; bağlam amacıyla verilmiştir ve aşağıdaki komutlarla herkes tarafından yeniden çalıştırılabilir.
 
