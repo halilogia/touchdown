@@ -124,13 +124,53 @@ public static class WindowsSuite
     }
 
     /// <summary>Executes the live Windows tasks inside isolated sandboxes using Touchdown's real desktop loop.</summary>
+    public static bool ShouldUseQuickSteps(AppSettings settings, string provider, string modelId) =>
+        settings.QuickSteps
+        && !string.Equals(provider, AppSettings.ChatGptProvider, StringComparison.OrdinalIgnoreCase)
+        && OpenRouterModel.CanSkipThinking(modelId);
+
+    public static bool IsFatalAccountError(RunResult runResult)
+    {
+        if (runResult.Ending != Ending.Failed || string.IsNullOrWhiteSpace(runResult.Message))
+            return false;
+        var msg = runResult.Message;
+        return msg.Contains("OpenRouter bakiyesi yetersiz", StringComparison.OrdinalIgnoreCase)
+            || msg.Contains("Not enough OpenRouter credit", StringComparison.OrdinalIgnoreCase)
+            || msg.Contains("OpenRouter anahtarı kabul edilmedi", StringComparison.OrdinalIgnoreCase)
+            || msg.Contains("OpenRouter did not accept the key", StringComparison.OrdinalIgnoreCase)
+            || msg.Contains("OpenRouter 401", StringComparison.OrdinalIgnoreCase)
+            || msg.Contains("OpenRouter 402", StringComparison.OrdinalIgnoreCase)
+            || msg.Contains("OpenRouter 403", StringComparison.OrdinalIgnoreCase);
+    }
+
+    public static string FormatTaskNote(RunResult runResult, EvaluatorOutcome outcome, string? failureDetails = null)
+    {
+        if (runResult.Ending == Ending.Finished || string.IsNullOrWhiteSpace(runResult.Message))
+            return $"{runResult.Ending}: {outcome.Detail}";
+
+        var reason = runResult.Message.Trim();
+        if (!string.IsNullOrWhiteSpace(failureDetails))
+        {
+            var trimmedDetails = failureDetails.Trim();
+            if (!reason.Contains(trimmedDetails, StringComparison.OrdinalIgnoreCase))
+            {
+                if (trimmedDetails.Length > 400)
+                    trimmedDetails = trimmedDetails[..400];
+                reason = $"{reason} | {trimmedDetails}";
+            }
+        }
+        return $"{runResult.Ending} ({reason}): {outcome.Detail}";
+    }
+
     public static async Task<IReadOnlyList<BenchTaskResult>> RunAsync(
         IModel model,
         IReadOnlyList<WindowsTaskSpec> tasks,
         AppSettings settings,
         double totalBudgetUsd,
         Action<string>? log = null,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        string provider = AppSettings.OpenRouterProvider,
+        string modelId = "")
     {
         var runId = DateTime.Now.ToString("yyyyMMdd-HHmmss");
         var results = new List<BenchTaskResult>(tasks.Count);
@@ -151,11 +191,11 @@ public static class WindowsSuite
             {
                 var surface = new BenchUserSurface();
                 using var desktop = new WindowsDesktop(surface, settings.Speed, settings.Monitor, settings.FastCapture, settings.PrivacyShield, settings.BorrowPointer);
-                var runLog = new NullRunLog();
+                var runLog = new CapturingRunLog();
                 var limits = new Limits(task.MaxTurns, Math.Min(task.MaxCostUsd, Math.Max(0.01, totalBudgetUsd - spent)), 10);
                 var runner = new TaskRunner(model, desktop, runLog, limits, _ => { })
                 {
-                    QuickSteps = settings.QuickSteps,
+                    QuickSteps = ShouldUseQuickSteps(settings, provider, modelId),
                     StreamActions = settings.StreamActions
                 };
 
@@ -163,12 +203,19 @@ public static class WindowsSuite
                 var runResult = await runner.RunAsync(instruction, ct);
                 spent += runResult.Cost;
                 var outcome = Evaluate(task.Evaluator, sandbox);
+                var note = FormatTaskNote(runResult, outcome, runLog.LastFailureDetails);
                 var item = new BenchTaskResult(
                     task.Id, task.Category, "windows", task.Instruction,
                     outcome.Passed, runResult.Turns, UsedCloseUp: false, runResult.Cost, clock.Elapsed.TotalSeconds,
-                    Note: $"{runResult.Ending}: {outcome.Detail}");
+                    Note: note);
                 results.Add(item);
-                log?.Invoke($"[{(item.Passed ? "PASS" : "FAIL")}] {task.Id} (${item.CostUsd:F3}, {item.Seconds:F1}s) {outcome.Detail}");
+                log?.Invoke($"[{(item.Passed ? "PASS" : "FAIL")}] {task.Id} (${item.CostUsd:F3}, {item.Seconds:F1}s) {note}");
+
+                if (IsFatalAccountError(runResult))
+                {
+                    log?.Invoke($"Fatal provider/account error ({runResult.Message}); stopping remaining tasks.");
+                    break;
+                }
             }
             catch (OperationCanceledException)
             {
@@ -224,9 +271,19 @@ public static class WindowsSuite
         return candidate;
     }
 
-    private sealed class NullRunLog : IRunLog
+    private sealed class CapturingRunLog : IRunLog
     {
-        public void Write(string kind, object data) { }
+        public string? LastFailureDetails { get; private set; }
+
+        public void Write(string kind, object data)
+        {
+            if (kind == "failed")
+            {
+                var json = JsonSerializer.Serialize(data);
+                LastFailureDetails = json.Length > 400 ? json[..400] : json;
+            }
+        }
+
         public void Picture(int turn, byte[] jpeg) { }
     }
 

@@ -235,6 +235,46 @@ public sealed class BenchTests
         Assert.That(tasks.All(t => !string.IsNullOrWhiteSpace(t.Instruction) && !string.IsNullOrWhiteSpace(t.Evaluator.Type)), Is.True);
     }
 
+    [Test]
+    public void WindowsSuite_ShouldUseQuickSteps_GatesNonHaikuAndChatGpt()
+    {
+        var enabled = new AppSettings(QuickSteps: true);
+        var disabled = new AppSettings(QuickSteps: false);
+
+        Assert.That(WindowsSuite.ShouldUseQuickSteps(enabled, AppSettings.OpenRouterProvider, "anthropic/claude-haiku-5.5"), Is.True);
+        Assert.That(WindowsSuite.ShouldUseQuickSteps(enabled, AppSettings.OpenRouterProvider, "openai/gpt-6.1-terra"), Is.False);
+        Assert.That(WindowsSuite.ShouldUseQuickSteps(enabled, AppSettings.ChatGptProvider, "anthropic/claude-haiku-5.5"), Is.False);
+        Assert.That(WindowsSuite.ShouldUseQuickSteps(disabled, AppSettings.OpenRouterProvider, "anthropic/claude-haiku-5.5"), Is.False);
+    }
+
+    [Test]
+    public void WindowsSuite_FormatTaskNote_AndFatalAccountError_PreserveReason()
+    {
+        var outcome = new EvaluatorOutcome(false, "Missing file: out.txt");
+        var finished = new RunResult(Ending.Finished, "done", 2, 0.01, TimeSpan.FromSeconds(5));
+        var failedCreditTr = new RunResult(Ending.Failed, "OpenRouter bakiyesi yetersiz.", 1, 0, TimeSpan.FromSeconds(0.3));
+        var failedCreditEn = new RunResult(Ending.Failed, "Not enough OpenRouter credit.", 1, 0, TimeSpan.FromSeconds(0.3));
+        var failedAuth = new RunResult(Ending.Failed, "OpenRouter 401: invalid key", 1, 0, TimeSpan.FromSeconds(0.3));
+        var failedTimeout = new RunResult(Ending.Failed, "The model did not answer in 120 seconds.", 2, 0.01, TimeSpan.FromSeconds(120));
+
+        Assert.That(WindowsSuite.FormatTaskNote(finished, outcome, "ignored"), Is.EqualTo("Finished: Missing file: out.txt"));
+        Assert.That(WindowsSuite.FormatTaskNote(failedCreditEn, outcome, "402 detail"), Is.EqualTo("Failed (Not enough OpenRouter credit. | 402 detail): Missing file: out.txt"));
+        Assert.That(WindowsSuite.IsFatalAccountError(failedCreditTr), Is.True);
+        Assert.That(WindowsSuite.IsFatalAccountError(failedCreditEn), Is.True);
+        Assert.That(WindowsSuite.IsFatalAccountError(failedAuth), Is.True);
+        Assert.That(WindowsSuite.IsFatalAccountError(failedTimeout), Is.False);
+        Assert.That(WindowsSuite.IsFatalAccountError(finished), Is.False);
+    }
+
+    [Test]
+    public void OpenRouterModel_ResolveMaxTokens_CapsVerdictWithoutShrinkingLowEffort()
+    {
+        Assert.That(OpenRouterModel.ResolveMaxTokens("medium", 1, 4000), Is.EqualTo(4000));
+        Assert.That(OpenRouterModel.ResolveMaxTokens("medium", 1, null), Is.EqualTo(16000));
+        Assert.That(OpenRouterModel.ResolveMaxTokens("low", 1, 4000), Is.EqualTo(3000));
+        Assert.That(OpenRouterModel.ResolveMaxTokens("low", 2, 4000), Is.EqualTo(4000));
+    }
+
     private sealed class FakeGroundingModel(Func<int, ScreenView, Plan> respond) : IModel
     {
         private int _turn;

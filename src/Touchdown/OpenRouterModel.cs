@@ -14,6 +14,8 @@ public sealed class OpenRouterModel(HttpClient http, string apiKey, string model
 
     /// <summary>A normal quick turn is about 1000 tokens. One that runs away is cut and asked again with more room.</summary>
     private const int LowEffortTokens = 3000;
+    private const int MediumEffortTokens = 16000;
+    private const int VerdictMaxTokens = 4000;
 
     /// <summary>How much of an unreadable answer goes into the log, to see later what was wrong with it.</summary>
     private const int MaxLoggedAnswer = 400;
@@ -175,7 +177,13 @@ public sealed class OpenRouterModel(HttpClient http, string apiKey, string model
     }
 
     public Task<Reply<Verdict>> VerifyAsync(string goal, string history, string claim, ScreenView view, string effort, CancellationToken ct) =>
-        AskAsync(CheckPrompt, $"TASK:\n{goal}\n\nCLAIM:\n{claim}\n\nRECORD:\n{history}\n{Describe(view)}", view, VerdictTool, effort, PlanReader.ReadVerdict, ct);
+        AskAsync(CheckPrompt, $"TASK:\n{goal}\n\nCLAIM:\n{claim}\n\nRECORD:\n{history}\n{Describe(view)}", view, VerdictTool, effort, PlanReader.ReadVerdict, ct, maxTokensCap: VerdictMaxTokens);
+
+    internal static int ResolveMaxTokens(string thinking, int attempt, int? maxTokensCap = null)
+    {
+        int tokens = thinking == "low" ? LowEffortTokens * attempt : MediumEffortTokens;
+        return maxTokensCap is int cap ? Math.Min(tokens, cap) : tokens;
+    }
 
     /// <summary>Whether thinking can be turned off for single steps. Haiku only: GPT-6.1 Terra played a real game much worse without thinking.</summary>
     public static bool CanSkipThinking(string modelId) =>  modelId.StartsWith("anthropic/claude-haiku-5", StringComparison.Ordinal);
@@ -234,7 +242,7 @@ public sealed class OpenRouterModel(HttpClient http, string apiKey, string model
     }
 
     private async Task<Reply<TAnswer>> AskAsync<TAnswer>(string system, string text, ScreenView view, JsonNode tool, string effort,
-        Func<JsonElement, TAnswer> read, CancellationToken ct, Action<string>? onText = null, Action<AgentAction>? onAction = null)
+        Func<JsonElement, TAnswer> read, CancellationToken ct, Action<string>? onText = null, Action<AgentAction>? onAction = null, int? maxTokensCap = null)
     {
         var clock = Stopwatch.StartNew();
         double cost = 0;
@@ -271,7 +279,7 @@ public sealed class OpenRouterModel(HttpClient http, string apiKey, string model
             var body = new JsonObject
             {
                 ["model"] = modelId,
-                ["max_tokens"] = thinking == "low" ? LowEffortTokens * attempt : 16000,
+                ["max_tokens"] = ResolveMaxTokens(thinking, attempt, maxTokensCap),
                 ["reasoning"] = quick ? new JsonObject { ["enabled"] = false } : new JsonObject { ["effort"] = SupportedEffort(thinking) },
                 ["usage"] = new JsonObject { ["include"] = true },
                 ["tools"] = new JsonArray(JsonNode.Parse(InLanguage(tool.ToJsonString()))!),

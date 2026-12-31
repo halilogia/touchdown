@@ -90,7 +90,7 @@ internal static class Program
         string modelId = Get(opts, "model", provider == AppSettings.ChatGptProvider ? ChatGPTPlanModel.DefaultModelId : settings.Model);
 
         using var http = new HttpClient { Timeout = TimeSpan.FromMinutes(2) };
-        http.DefaultRequestHeaders.UserAgent.ParseAdd("Touchdown.Bench/0.11.69");
+        http.DefaultRequestHeaders.UserAgent.ParseAdd("Touchdown.Bench/0.11.71");
         var model = CreateModel(http, provider, modelId);
 
         Console.WriteLine($"Loading ScreenSpot-Pro (limit={limit}, mode={mode}, width={width}, provider={provider}, model={modelId}, budget=${budget:F2})...");
@@ -172,7 +172,7 @@ internal static class Program
         Console.WriteLine($"Running {tasks.Count} live sandboxed Windows tasks (provider={provider}, model={modelId}, budget=${budget:F2})...");
         var startedAt = DateTimeOffset.Now;
         var totalClock = Stopwatch.StartNew();
-        var results = await WindowsSuite.RunAsync(model, tasks, settings, budget, msg => Console.WriteLine(msg));
+        var results = await WindowsSuite.RunAsync(model, tasks, settings, budget, msg => Console.WriteLine(msg), provider: provider, modelId: modelId);
 
         var summary = new BenchRunSummary(
             Suite: "windows",
@@ -181,7 +181,7 @@ internal static class Program
             Model: modelId,
             Mode: "live",
             ViewWidth: WindowsDesktop.CaptureProfile(settings.FastCapture).Width,
-            Effort: settings.QuickSteps ? "quick" : "low",
+            Effort: WindowsSuite.ShouldUseQuickSteps(settings, provider, modelId) ? "quick" : "low",
             StartedAt: startedAt,
             TotalCostUsd: Math.Round(results.Sum(r => r.CostUsd), 4),
             TotalSeconds: Math.Round(totalClock.Elapsed.TotalSeconds, 1),
